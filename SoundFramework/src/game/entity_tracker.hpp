@@ -11,7 +11,6 @@
 #include "anchors.hpp"
 
 #include <cstdint>
-#include <optional>
 #include <string>
 #include <vector>
 
@@ -49,11 +48,8 @@ namespace SoundFramework::game::entities
      */
     [[nodiscard]] std::uint32_t find_id(const std::string &name) noexcept;
 
-    /**
-     * @brief The world position of the entity with id @p id, or nothing once it is gone.
-     * @note Main thread only.
-     */
-    [[nodiscard]] std::optional<Position> position_of(std::uint32_t id) noexcept;
+    /** @brief Submits a voice path (without extension) to the entity's audio proxy. Main thread only. */
+    [[nodiscard]] bool play_voice(std::uint32_t id, const std::string &path);
 
     /** @brief Stops tracking and forgets every position. */
     void clear() noexcept;

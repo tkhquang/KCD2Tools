@@ -32,6 +32,8 @@ namespace SoundFramework
         std::uintptr_t entity_system_vtable = 0;
         /// Primary vtable of CEntity, checked on every entity before its slots are called.
         std::uintptr_t entity_vtable = 0;
+        /// Primary vtable of CEntityAudioProxy, checked before PlayFile.
+        std::uintptr_t entity_audio_proxy_vtable = 0;
         /// Primary vtable of CActorSystem, checked against the game context's actor system.
         std::uintptr_t actor_system_vtable = 0;
         /// C_Actor's speak-manager getter (C_Actor vtable slot 143), checked on every actor before it is called.

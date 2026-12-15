@@ -1160,22 +1160,6 @@ namespace SoundFramework::game::speech
         }
     }
 
-    void show_line_subtitle(
-        const std::string &speaker,
-        const std::string &subtitle,
-        std::optional<std::uint32_t> length_ms
-    ) noexcept
-    {
-        std::uint8_t *const ctx = s_enabled ? context() : nullptr;
-        if (ctx == nullptr || subtitle.empty())
-        {
-            return;
-        }
-        // The new subtitle replaces a framework line's, so that line's end must not clear it.
-        s_subtitle_watch = 0;
-        show_subtitle(ctx, speaker, subtitle, length_ms.value_or(SUBTITLE_FALLBACK_MS), false);
-    }
-
     bool
     say(const std::string &entity_name,
         const std::string &voice_path,
@@ -1533,7 +1517,11 @@ namespace SoundFramework::game::speech
         follow_up(context(), id, speak_man, voice_path + ".ogg", std::nullopt, {}, {}, false, {}, 1.0f, true);
     }
 
-    std::uint64_t follow_cutscene_line(const std::string &voice_file, const std::vector<CutsceneFace> &faces)
+    std::uint64_t follow_cutscene_line(
+        const std::string &voice_file,
+        const std::vector<CutsceneFace> &faces,
+        std::uint32_t duration_ms
+    )
     {
         if (!lip_drive::active())
         {
@@ -1549,13 +1537,13 @@ namespace SoundFramework::game::speech
                     .mouth_pending = true,
                     .step_ms = audio::lip_features::STEP_MS,
                     .delay_ms = static_cast<std::uint32_t>(std::max(-offset, 0)),
+                    .duration_ms = duration_ms,
                     .replace_mouth = true,
                     .follow_motion = face.follow_motion,
                 }
             );
             if (ticket != 0)
             {
-                // The cutscene starts the line's sound with its event, which is now.
                 lip_drive::sound_started(ticket);
                 tickets.push_back(ticket);
             }

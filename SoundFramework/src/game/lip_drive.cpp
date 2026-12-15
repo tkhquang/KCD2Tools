@@ -113,7 +113,7 @@ namespace SoundFramework::game::lip_drive
             std::uint32_t delay_ms = 0;
             /// Performance::replace_mouth.
             bool replace_mouth = false;
-            /// Performance::mouth_pending until the first part of the mouth arrives.
+            /// Only a line with no known duration must wait for the first part of the mouth to set its length.
             bool awaiting_mouth = false;
             /// Performance::follow_motion: the face's motion meter, null otherwise.
             std::shared_ptr<MotionMeter> meter;
@@ -362,7 +362,7 @@ namespace SoundFramework::game::lip_drive
             .waiting = true,
             .delay_ms = performance.delay_ms,
             .replace_mouth = performance.replace_mouth,
-            .awaiting_mouth = performance.mouth_pending,
+            .awaiting_mouth = performance.mouth_pending && performance.duration_ms == 0,
             .meter = performance.follow_motion ? std::make_shared<MotionMeter>() : nullptr,
         };
         for (const face::PoseWeight &pose : performance.mood)

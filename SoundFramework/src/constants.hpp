@@ -111,6 +111,13 @@ namespace SoundFramework::constants
     inline constexpr std::size_t ENTITY_GET_ID_SLOT = 1;
     /// IEntity::GetWorldPos() const, returning a Vec3 through a hidden out pointer.
     inline constexpr std::size_t ENTITY_GET_WORLD_POS_SLOT = 46;
+    /// IEntity::CreateProxy returns the existing proxy when the entity already has one.
+    inline constexpr std::size_t ENTITY_CREATE_PROXY_SLOT = 76;
+    inline constexpr int ENTITY_PROXY_AUDIO = 3;
+    inline constexpr const char *RTTI_ENTITY_AUDIO_PROXY = ".?AUCEntityAudioProxy@@";
+    /// IEntityAudioProxy::PlayFile uses the entity's default auxiliary proxy for speech.
+    inline constexpr std::size_t AUDIO_PROXY_PLAY_FILE_SLOT = 28;
+    inline constexpr std::uint32_t DEFAULT_AUDIO_PROXY_ID = 1;
     /// IEntity::GetCharacter(int slot): the slot's ICharacterInstance, or nullptr.
     inline constexpr std::size_t ENTITY_GET_CHARACTER_SLOT = 101;
 

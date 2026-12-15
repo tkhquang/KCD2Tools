@@ -11,11 +11,8 @@
 
 #include "fmod/fmod_api.hpp"
 
-#include <atomic>
 #include <cstdint>
 #include <filesystem>
-#include <memory>
-#include <mutex>
 #include <optional>
 #include <string>
 #include <vector>
@@ -59,54 +56,6 @@ namespace SoundFramework::audio
      * @note Thread safe; carried out by the worker within a frame or two.
      */
     void request_play(std::string name, std::optional<WorldPosition> at);
-
-    /**
-     * @brief Where a placed voice line sounds; the main thread moves it while the engine plays the line.
-     * @note Thread safe.
-     */
-    class VoicePlace
-    {
-      public:
-        explicit VoicePlace(WorldPosition at) noexcept : m_at(at) {}
-
-        void move_to(WorldPosition at) noexcept
-        {
-            const std::lock_guard lock(m_mutex);
-            m_at = at;
-        }
-
-        [[nodiscard]] WorldPosition position() const noexcept
-        {
-            const std::lock_guard lock(m_mutex);
-            return m_at;
-        }
-
-        /** @brief The engine started the line's event: its sound begins now. */
-        void mark_started() noexcept
-        {
-            m_started.store(true, std::memory_order_release);
-        }
-
-        [[nodiscard]] bool started() const noexcept
-        {
-            return m_started.load(std::memory_order_acquire);
-        }
-
-      private:
-        mutable std::mutex m_mutex;
-        WorldPosition m_at;
-        std::atomic<bool> m_started{false};
-    };
-
-    /**
-     * @brief Plays the game voice file @p voice_file (localization path plus .ogg) through the game's voice event
-     *        @p event_path as its programmer sound, at @p place's position, which it follows until the line ends.
-     * @return A handle that expires once the line ended, failed or was dropped; the engine holds the only owner.
-     * @note Thread safe; carried out by the worker within a frame or two. The event starts through the start hook,
-     *       so the game's speech volume settings and the event log treat it as one of the game's own lines.
-     */
-    [[nodiscard]] std::weak_ptr<VoicePlace>
-    request_voice(std::string voice_file, std::string event_path, WorldPosition at);
 
     /**
      * @brief Plays the sound with catalog key @p key in place of the game event instance @p event, at @p attributes

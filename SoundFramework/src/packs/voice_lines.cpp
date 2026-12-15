@@ -384,6 +384,22 @@ namespace SoundFramework::packs
         }
     }
 
+    std::optional<std::string> voice_path(std::string_view input)
+    {
+        std::string path{input};
+        std::ranges::replace(path, '\\', '/');
+        const std::string lower = lowered(path);
+        if (lower.ends_with(VOICE_EXTENSION))
+        {
+            path.resize(path.size() - VOICE_EXTENSION.size());
+        }
+        if (!lower.starts_with("localization/dialog/") || path.ends_with('/') || path.contains("/../"))
+        {
+            return std::nullopt;
+        }
+        return path;
+    }
+
     void VoiceLineBuilder::add_voice_file(std::string_view name)
     {
         const std::string low_name = lowered(name);

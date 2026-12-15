@@ -14,6 +14,7 @@
 #include <windows.h>
 
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <exception>
 #include <memory>
@@ -27,6 +28,21 @@ namespace SoundFramework::game::entities
         using FindByNameFn = void *(__fastcall *)(void *system, const char *name);
         using GetIdFn = std::uint32_t(__fastcall *)(const void *entity);
         using GetWorldPosFn = Position *(__fastcall *)(const void *entity, Position *out);
+
+        // MSVC returns CreateProxy's shared_ptr through a hidden argument after 'this'. The entity keeps its copy.
+        using Proxy = std::shared_ptr<void>;
+        static_assert(sizeof(Proxy) == 0x10);
+        using CreateProxyFn = Proxy *(__fastcall *)(void *entity, Proxy *out, int type);
+
+        struct AudioCallbackInfo
+        {
+            void *owner;
+            void *user_data;
+            void *user_data_owner;
+            std::uint32_t flags;
+        };
+        static_assert(offsetof(AudioCallbackInfo, flags) == 0x18);
+        using PlayFileFn = void(__fastcall *)(void *, const char *, float, std::uint32_t, const AudioCallbackInfo &);
 
         constexpr std::uint64_t SEARCH_INTERVAL_MS = 500;
 
@@ -194,22 +210,34 @@ namespace SoundFramework::game::entities
         return reinterpret_cast<GetIdFn>(vtable_of(entity)[constants::ENTITY_GET_ID_SLOT])(entity);
     }
 
-    std::optional<Position> position_of(std::uint32_t id) noexcept
+    bool play_voice(std::uint32_t id, const std::string &path)
     {
-        void *const system = s_enabled.load(std::memory_order_acquire) ? entity_system() : nullptr;
-        if (system == nullptr || id == 0)
+        if (!s_enabled.load(std::memory_order_acquire) || s_anchors.entity_audio_proxy_vtable == 0)
         {
-            return std::nullopt;
+            return false;
         }
-        const void *const entity =
-            reinterpret_cast<GetEntityFn>(vtable_of(system)[constants::ENTITY_SYSTEM_GET_ENTITY_SLOT])(system, id);
+        void *const system = entity_system();
+        if (system == nullptr)
+        {
+            return false;
+        }
+        const auto get = reinterpret_cast<GetEntityFn>(vtable_of(system)[constants::ENTITY_SYSTEM_GET_ENTITY_SLOT]);
+        void *const entity = get(system, id);
         if (!is_entity(entity))
         {
-            return std::nullopt;
+            return false;
         }
-        Position at{};
-        (void)reinterpret_cast<GetWorldPosFn>(vtable_of(entity)[constants::ENTITY_GET_WORLD_POS_SLOT])(entity, &at);
-        return at;
+        Proxy proxy;
+        const auto create = reinterpret_cast<CreateProxyFn>(vtable_of(entity)[constants::ENTITY_CREATE_PROXY_SLOT]);
+        create(entity, &proxy, constants::ENTITY_PROXY_AUDIO);
+        if (!proxy || reinterpret_cast<std::uintptr_t>(vtable_of(proxy.get())) != s_anchors.entity_audio_proxy_vtable)
+        {
+            return false;
+        }
+        // PlayFile copies the request. An empty callback record leaves playback entirely with the game.
+        const auto play = reinterpret_cast<PlayFileFn>(vtable_of(proxy.get())[constants::AUDIO_PROXY_PLAY_FILE_SLOT]);
+        play(proxy.get(), path.c_str(), 0.0f, constants::DEFAULT_AUDIO_PROXY_ID, {});
+        return true;
     }
 
     bool any_near(const std::vector<std::string> &names, const Position &at, float radius) noexcept
