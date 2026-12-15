@@ -113,7 +113,7 @@ namespace SoundFramework::game::lip_drive
             std::uint32_t delay_ms = 0;
             /// Performance::replace_mouth.
             bool replace_mouth = false;
-            /// Only a line with no known duration must wait for the first part of the mouth to set its length.
+            /// The first mouth data supplies the duration if the file header did not.
             bool awaiting_mouth = false;
             /// Performance::follow_motion: the face's motion meter, null otherwise.
             std::shared_ptr<MotionMeter> meter;
@@ -273,7 +273,8 @@ namespace SoundFramework::game::lip_drive
                     else if (skeleton != nullptr)
                     {
                         const float share = target->meter == nullptr ? 1.0f : follow_share(*target->meter, weight_of);
-                        if (target->replace_mouth)
+                        // Leave the character's own mouth intact until a replacement frame exists.
+                        if (target->replace_mouth && (target->has_mouth || !target->channels.empty()))
                         {
                             for (const std::uint32_t crc : s_articulation_joints)
                             {
@@ -347,7 +348,7 @@ namespace SoundFramework::game::lip_drive
         }
     }
 
-    std::uint64_t perform(std::uint32_t entity_id, Performance performance)
+    std::uint64_t perform(std::uint32_t entity_id, const Performance &performance)
     {
         if (s_original.load(std::memory_order_acquire) == nullptr ||
             (performance.mood.empty() && !performance.mouth_pending))
@@ -421,7 +422,7 @@ namespace SoundFramework::game::lip_drive
         }
         line->clock_ms = -static_cast<double>(line->delay_ms);
         line->waiting = false;
-        // The speaker plays one line at a time: this one replaces whatever ran before it.
+        // Two sounds can overlap on an entity, but only the latest face track controls its mouth.
         const std::uint32_t entity = line->entity;
         std::erase_if(s_lines, [&](const Line &other) { return other.entity == entity && other.ticket != ticket; });
     }
@@ -449,6 +450,11 @@ namespace SoundFramework::game::lip_drive
     bool active() noexcept
     {
         return s_original.load(std::memory_order_acquire) != nullptr;
+    }
+
+    bool has_character(std::uint32_t entity_id) noexcept
+    {
+        return active() && character_of(entity_id) != nullptr;
     }
 
     void on_frame() noexcept

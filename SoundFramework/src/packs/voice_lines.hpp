@@ -31,7 +31,10 @@
 
 namespace SoundFramework::packs
 {
-    /** @brief Normalizes a Localization/dialog/ recording for PlayFile (forward slashes, no .ogg extension). */
+    /**
+     * @brief Converts a voice path under Localization/dialog/ to the form that PlayFile accepts.
+     * @return The path with forward slashes and no .ogg suffix, or no value for an invalid path.
+     */
     [[nodiscard]] std::optional<std::string> voice_path(std::string_view input);
 
     /** @brief Collects the catalog's inputs, then writes its lines. */

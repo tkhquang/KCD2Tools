@@ -74,10 +74,10 @@ namespace SoundFramework::game::cutscene_voices
         std::atomic_flag s_reported_unreadable;
 
         /**
-         * @brief The voice file in @p user_data, the game's audio event object, or nothing when the object is not one
-         *        or its string does not check out. Every read is guarded, since the object belongs to the game.
+         * @brief Copies the voice path from an audio event after a type and size check.
+         * @details The game owns both the event and its string. Guard each read, even the heap buffer.
          */
-        [[nodiscard]] std::optional<std::string> voice_file_of(const void *user_data) noexcept
+        [[nodiscard]] std::optional<std::string> voice_file_of(const void *user_data)
         {
             const auto object = reinterpret_cast<std::uintptr_t>(user_data);
             const auto vtable = DMK::memory::read<std::uintptr_t>(DMK::Address{object});
@@ -121,21 +121,21 @@ namespace SoundFramework::game::cutscene_voices
          * @brief Adds the entity named @p name to @p faces, each entity once. A speaker wins over a face that follows
          *        its own mouth motion for the same actor.
          */
-        void add_face(std::vector<speech::CutsceneFace> &faces, const std::string &name, bool follow_motion)
+        void add_face(std::vector<speech::VoiceFace> &faces, const std::string &name, bool follow_motion)
         {
             const std::uint32_t id = entities::find_id(name);
             if (id == 0)
             {
                 return;
             }
-            const auto known = std::ranges::find(faces, id, &speech::CutsceneFace::entity);
+            const auto known = std::ranges::find(faces, id, &speech::VoiceFace::entity);
             if (known != faces.end())
             {
                 known->follow_motion = known->follow_motion && follow_motion;
                 return;
             }
             faces.push_back(
-                speech::CutsceneFace{
+                speech::VoiceFace{
                     .entity = id,
                     .follow_motion = follow_motion,
                 }
@@ -143,9 +143,9 @@ namespace SoundFramework::game::cutscene_voices
         }
 
         /** @brief The faces present now that the table rows @p entries move. */
-        [[nodiscard]] std::vector<speech::CutsceneFace> faces_of(const std::vector<packs::CutsceneEntry> &entries)
+        [[nodiscard]] std::vector<speech::VoiceFace> faces_of(const std::vector<packs::CutsceneEntry> &entries)
         {
-            std::vector<speech::CutsceneFace> faces;
+            std::vector<speech::VoiceFace> faces;
             for (const packs::CutsceneEntry &entry : entries)
             {
                 if (entry.mode == packs::CutsceneMode::Player)
@@ -164,10 +164,9 @@ namespace SoundFramework::game::cutscene_voices
          * @brief Starts @p faces on the line @p started and watches it until its event stops.
          * @return False when no face started.
          */
-        [[nodiscard]] bool start(const Started &started, const std::vector<speech::CutsceneFace> &faces)
+        [[nodiscard]] bool start(const Started &started, const std::vector<speech::VoiceFace> &faces)
         {
-            const std::uint64_t id =
-                faces.empty() ? 0 : speech::follow_cutscene_line(started.voice_path + ".ogg", faces);
+            const std::uint64_t id = faces.empty() ? 0 : speech::follow_voice(started.voice_path + ".ogg", faces);
             if (id == 0)
             {
                 return false;
@@ -188,7 +187,7 @@ namespace SoundFramework::game::cutscene_voices
             const std::vector<packs::CutsceneEntry> &entries
         )
         {
-            const std::vector<speech::CutsceneFace> faces = faces_of(entries);
+            const std::vector<speech::VoiceFace> faces = faces_of(entries);
             if (!start(started, faces))
             {
                 DMK::log().debug("Cutscene: {} names no face present now; the cutscene's faces stay", line);
@@ -198,7 +197,7 @@ namespace SoundFramework::game::cutscene_voices
                 "Cutscene: {} drives {} face(s), {} of them by their own mouth motion",
                 line,
                 faces.size(),
-                std::ranges::count_if(faces, &speech::CutsceneFace::follow_motion)
+                std::ranges::count_if(faces, &speech::VoiceFace::follow_motion)
             );
         }
 
@@ -217,7 +216,7 @@ namespace SoundFramework::game::cutscene_voices
                 DMK::log().debug("Cutscene: {} has no known speaker; the cutscene's faces stay", line);
                 return;
             }
-            std::vector<speech::CutsceneFace> faces;
+            std::vector<speech::VoiceFace> faces;
             for (const std::string &actor : *actors)
             {
                 add_face(faces, actor, false);

@@ -1,4 +1,4 @@
-# Advisory static-analysis profile for HenrySenses.
+# Advisory static analysis for SoundFramework.
 # Win32, SEH, and low-level pointer idioms are intentional
 # in a game-memory mod, so the checks that flag them are disabled rather than
 # worked around at the call site:
@@ -21,9 +21,8 @@ Checks: >
   -performance-no-int-to-ptr
 # Advisory only: never fail a build on a tidy finding.
 WarningsAsErrors: ''
-# Only diagnose HenrySenses headers, including the dev loader's .h headers.
-# Match both Windows and Unix-style paths without including external/ submodules.
-HeaderFilterRegex: '(^|[\\/])HenrySenses[\\/]src[\\/].*\.(h|hpp)$'
+# Check SoundFramework headers and the dev loader ABI on both path styles.
+HeaderFilterRegex: '(^|[\\/])SoundFramework[\\/]src[\\/].*\.(h|hpp)$'
 FormatStyle: file
 CheckOptions:
   # `(void)expr;` is the sanctioned discard of a [[nodiscard]] return. Honour it instead of flagging the cast.

@@ -73,7 +73,7 @@ namespace SoundFramework::game::lip_drive
      * @return The line's ticket for attach_poses(), or 0 when nothing started.
      * @note Main thread only.
      */
-    std::uint64_t perform(std::uint32_t entity_id, Performance performance);
+    [[nodiscard]] std::uint64_t perform(std::uint32_t entity_id, const Performance &performance);
 
     /**
      * @brief Adds a part of a learned track, its rows from @p first_step on, to the running line @p ticket; dropped
@@ -107,6 +107,9 @@ namespace SoundFramework::game::lip_drive
 
     /** @brief True when the pose-morph hook is installed, so voice lines move mouths. */
     [[nodiscard]] bool active() noexcept;
+
+    /** @brief True if the pose hook is active and the entity has a character in slot zero. Main thread only. */
+    [[nodiscard]] bool has_character(std::uint32_t entity_id) noexcept;
 
     /** @brief Publishes the current weights of every speaking entity. Main thread only, from the main-thread hook. */
     void on_frame() noexcept;

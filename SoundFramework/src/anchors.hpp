@@ -2,9 +2,8 @@
  * @file anchors.hpp
  * @brief The WHGame.dll anchors and the features they enable.
  *
- * Audio itself needs no anchor: it goes through the FMOD DLLs' public exports. Everything the framework reads, calls or
- * hooks inside the game resolves at startup from byte signatures and RTTI type names, and each feature turns on only
- * when every anchor it uses resolved (anchor::evaluate_gate).
+ * Pack sounds use FMOD exports. Game calls and hooks use byte signatures and RTTI in WHGame.dll.
+ * Each feature requires its own set of anchors at startup.
  */
 #ifndef SNDFW_ANCHORS_HPP
 #define SNDFW_ANCHORS_HPP
@@ -34,6 +33,10 @@ namespace SoundFramework
         std::uintptr_t entity_vtable = 0;
         /// Primary vtable of CEntityAudioProxy, checked before PlayFile.
         std::uintptr_t entity_audio_proxy_vtable = 0;
+        /// CEntity::CreateProxy returns a shared reference to an existing or new proxy.
+        std::uintptr_t create_proxy = 0;
+        /// CEntityAudioProxy::PlayFile routes a voice through the entity.
+        std::uintptr_t play_file = 0;
         /// Primary vtable of CActorSystem, checked against the game context's actor system.
         std::uintptr_t actor_system_vtable = 0;
         /// C_Actor's speak-manager getter (C_Actor vtable slot 143), checked on every actor before it is called.
@@ -73,6 +76,8 @@ namespace SoundFramework
         bool commands = false;
         /// Entity lookups by name and id (ReplacesFor filters, speakers, faces).
         bool entities = false;
+        /// Voice playback on a named entity with or without an actor.
+        bool entity_voice = false;
         /// Voice lines: Speak, its request helpers, actors and subtitles (needs entities).
         bool speech = false;
         /// A conversation line takes its speaker over from a framework line.

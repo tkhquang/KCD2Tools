@@ -54,6 +54,7 @@ namespace SoundFramework::audio
         enum class Kind : std::uint8_t
         {
             Play,
+            EntityVoice,
             Stop,
             StopAll,
             Reload,
@@ -69,6 +70,9 @@ namespace SoundFramework::audio
             void *event = nullptr;
             std::optional<Attributes3d> event_attributes;
             std::uint64_t queued_ms = 0;
+            std::uint32_t entity{};
+            std::uint32_t voice_generation{};
+            bool mouth{};
         };
 
         /** @brief What the listener hook last saw. Written on the game's audio thread, read by the worker. */
@@ -144,6 +148,11 @@ namespace SoundFramework::audio
 
         std::mutex s_request_mutex;
         std::vector<Request> s_requests;
+        /// The request mutex protects both queues. The ready flag lets an idle frame skip the lock.
+        std::vector<EntityVoice> s_checked_voices;
+        std::atomic<bool> s_voices_ready{false};
+        /// Some entities retain their ids across a save load.
+        std::atomic<std::uint32_t> s_voice_generation{0};
 
         State s_state;
         std::optional<DMK::StoppableWorker> s_worker;
@@ -835,6 +844,40 @@ namespace SoundFramework::audio
             }
         }
 
+        /** @brief Opens the localization file on the worker so a slow archive cannot stall the main thread. */
+        void check_entity_voice(Request &request)
+        {
+            if (request.voice_generation != s_voice_generation.load(std::memory_order_relaxed) ||
+                now_ms() - request.queued_ms >= PENDING_LIMIT_MS)
+            {
+                return;
+            }
+            const auto length = length_ms(request.name + ".ogg");
+            if (!length || *length == 0 || *length == UINT32_MAX)
+            {
+                (void)DMK::log().try_log(DMK::LogLevel::Warning, "sfw_say_at: cannot open {}.ogg", request.name);
+                return;
+            }
+            {
+                const std::lock_guard lock(s_request_mutex);
+                if (s_checked_voices.size() < QUEUE_LIMIT)
+                {
+                    s_checked_voices.push_back(
+                        EntityVoice{
+                            .entity = request.entity,
+                            .path = std::move(request.name),
+                            .duration_ms = *length,
+                            .generation = request.voice_generation,
+                            .mouth = request.mouth,
+                        }
+                    );
+                    s_voices_ready.store(true, std::memory_order_relaxed);
+                    return;
+                }
+            }
+            (void)DMK::log().try_log(DMK::LogLevel::Warning, "sfw_say_at: queue full, dropped {}", request.name);
+        }
+
         void run_requests(const Attributes3d &listener)
         {
             std::vector<Request> batch = std::exchange(s_state.pending, {});
@@ -860,6 +903,9 @@ namespace SoundFramework::audio
                             DMK::log().warning("Engine: '{}' dropped: the game's audio is not ready", request.name);
                         }
                     }
+                    break;
+                case Kind::EntityVoice:
+                    check_entity_voice(request);
                     break;
                 case Kind::Stop:
                     stop_named(request.name);
@@ -965,7 +1011,7 @@ namespace SoundFramework::audio
         {
             s_worker.emplace(
                 "SoundFramework.engine",
-                [](std::stop_token token)
+                [](const std::stop_token &token)
                 {
                     while (!token.stop_requested())
                     {
@@ -1003,6 +1049,8 @@ namespace SoundFramework::audio
         {
             const std::lock_guard lock(s_request_mutex);
             s_requests.clear();
+            s_checked_voices.clear();
+            s_voices_ready.store(false, std::memory_order_relaxed);
         }
         const std::lock_guard lock(s_capture_mutex);
         s_capture = Capture{};
@@ -1030,6 +1078,45 @@ namespace SoundFramework::audio
                 .event_attributes = attributes,
             }
         );
+    }
+
+    void request_entity_voice(std::uint32_t entity, std::string path, bool mouth)
+    {
+        enqueue(
+            Request{
+                .kind = Kind::EntityVoice,
+                .name = std::move(path),
+                .entity = entity,
+                .voice_generation = s_voice_generation.load(std::memory_order_relaxed),
+                .mouth = mouth,
+            }
+        );
+    }
+
+    void discard_entity_voices() noexcept
+    {
+        s_voice_generation.fetch_add(1, std::memory_order_relaxed);
+    }
+
+    std::vector<EntityVoice> take_entity_voices() noexcept
+    {
+        if (!s_voices_ready.load(std::memory_order_relaxed))
+        {
+            return {};
+        }
+        std::vector<EntityVoice> voices;
+        {
+            const std::unique_lock lock(s_request_mutex, std::try_to_lock);
+            if (!lock.owns_lock())
+            {
+                return {};
+            }
+            s_voices_ready.store(false, std::memory_order_relaxed);
+            voices.swap(s_checked_voices);
+        }
+        const auto generation = s_voice_generation.load(std::memory_order_relaxed);
+        std::erase_if(voices, [generation](const EntityVoice &voice) { return voice.generation != generation; });
+        return voices;
     }
 
     std::optional<std::uint32_t> length_ms(const std::string &game_path)
@@ -1119,7 +1206,7 @@ namespace SoundFramework::audio
                     {
                         std::int16_t pcm = 0;
                         std::memcpy(&pcm, buffer.data() + at, 2);
-                        mixed += pcm / 32768.0f;
+                        mixed += static_cast<float>(pcm) / 32768.0f;
                     }
                     else
                     {

@@ -1,6 +1,6 @@
 /**
  * @file game/entity_tracker.hpp
- * @brief World positions of the entities packs name in `ReplacesFor`, refreshed every frame on the main thread.
+ * @brief Entity lookup, voice playback and world positions for the ReplacesFor filter.
  *
  * The entity system is not thread safe, so only the main-thread hook reads it; the audio thread reads the published
  * positions when it decides whether an event start belongs to a named entity.
@@ -48,8 +48,12 @@ namespace SoundFramework::game::entities
      */
     [[nodiscard]] std::uint32_t find_id(const std::string &name) noexcept;
 
-    /** @brief Submits a voice path (without extension) to the entity's audio proxy. Main thread only. */
-    [[nodiscard]] bool play_voice(std::uint32_t id, const std::string &path);
+    /**
+     * @brief Plays the null-terminated voice @p path without its extension on the entity with this @p id.
+     * @return True if the audio proxy received the request. The game reports no playback result.
+     * @note Main thread only. The entity needs no actor or character.
+     */
+    [[nodiscard]] bool play_voice(std::uint32_t id, const char *path);
 
     /** @brief Stops tracking and forgets every position. */
     void clear() noexcept;

@@ -8,6 +8,7 @@
 #include "constants.hpp"
 #include "game/cutscene_voices.hpp"
 #include "game/entity_tracker.hpp"
+#include "game/main_thread.hpp"
 #include "game/speech.hpp"
 #include "game/voice_catalog.hpp"
 #include "packs/sound_def.hpp"
@@ -28,6 +29,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace SoundFramework::game::commands
@@ -359,48 +361,46 @@ namespace SoundFramework::game::commands
             );
         }
 
-        void cmd_say_at(void *args)
+        void cmd_say_at(void *args) noexcept
         {
             guarded(
                 "sfw_say_at",
-                [args]
+                [args]() -> void
                 {
+                    if (!main_thread::is_main_thread() || !s_anchors.entity_voice)
+                    {
+                        (void)DMK::log().log_noexcept(
+                            DMK::LogLevel::Warning,
+                            "sfw_say_at: entity playback unavailable"
+                        );
+                        return;
+                    }
                     const int count = arg_count(args);
                     if (count != 3 && (count != 4 || arg(args, 3) != "mouth:off"))
                     {
-                        DMK::log().warning("sfw_say_at: usage sfw_say_at <entity name> <voice path> [mouth:off]");
+                        (void)DMK::log().log_noexcept(
+                            DMK::LogLevel::Warning,
+                            "sfw_say_at: usage sfw_say_at <entity name> <voice path> [mouth:off]"
+                        );
                         return;
                     }
-                    const auto path = packs::voice_path(arg(args, 2));
-                    if (!path || path->size() > constants::MAX_VOICE_FILE_LENGTH)
+                    auto path = packs::voice_path(arg(args, 2));
+                    if (!path)
                     {
-                        DMK::log().warning("sfw_say_at: expected a Localization/dialog/ voice path");
+                        (void)DMK::log().log_noexcept(
+                            DMK::LogLevel::Warning,
+                            "sfw_say_at: expected a Localization/dialog/ voice path"
+                        );
                         return;
                     }
                     const std::string name{arg(args, 1)};
                     const std::uint32_t id = entities::find_id(name);
                     if (id == 0)
                     {
-                        DMK::log().warning("sfw_say_at: no entity named '{}'", name);
+                        (void)DMK::log().try_log(DMK::LogLevel::Warning, "sfw_say_at: no entity named '{}'", name);
                         return;
                     }
-                    const std::string file = *path + ".ogg";
-                    const auto length = audio::length_ms(file);
-                    if (!length || *length == 0)
-                    {
-                        DMK::log().warning("sfw_say_at: cannot open {}", file);
-                        return;
-                    }
-                    if (!entities::play_voice(id, *path))
-                    {
-                        DMK::log().warning("sfw_say_at: audio proxy unavailable for '{}'", name);
-                        return;
-                    }
-                    if (count == 3)
-                    {
-                        (void)speech::follow_cutscene_line(file, {{.entity = id}}, *length);
-                    }
-                    DMK::log().info("sfw_say_at: {} at '{}' ({} ms)", file, name, *length);
+                    audio::request_entity_voice(id, std::move(*path), count == 3);
                 }
             );
         }
@@ -586,7 +586,7 @@ namespace SoundFramework::game::commands
             Command{
                 "sfw_say_at",
                 &cmd_say_at,
-                "sfw_say_at <entity name> <voice path> [mouth:off]: plays a recording on an entity, even a stand-in"
+                "sfw_say_at <entity name> <voice path> [mouth:off]: plays a voice on an entity that need not speak"
             },
             Command{
                 "sfw_cutscene_actors",

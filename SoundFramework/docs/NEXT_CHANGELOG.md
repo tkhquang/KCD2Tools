@@ -1,3 +1,4 @@
-## Voice Lines for Stand-ins
+## Voices for Stand-ins
 
-- The new `sfw_say_at` command plays a voice recording on an entity such as an animated stand-in for a hidden NPC.
+- Game voices can now follow a stand-in or other object, even if it cannot speak.
+- Stand-ins can move their mouths with the voice or keep their own animation.

@@ -34,6 +34,7 @@
 #include <mutex>
 #include <optional>
 #include <random>
+#include <span>
 #include <stop_token>
 #include <string>
 #include <string_view>
@@ -148,7 +149,7 @@ namespace SoundFramework::game::speech
             {
                 stop();
                 m_model = std::move(model);
-                m_worker.emplace("SoundFramework.lipsync", [this](std::stop_token stop) { loop(stop); });
+                m_worker.emplace("SoundFramework.lipsync", [this](const std::stop_token &stop) { loop(stop); });
             }
 
             void stop() noexcept
@@ -166,7 +167,13 @@ namespace SoundFramework::game::speech
             {
                 job.submitted = std::chrono::steady_clock::now();
                 {
-                    const std::lock_guard lock(m_mutex);
+                    std::unique_lock lock(m_mutex);
+                    if (!m_worker || m_jobs.size() >= JOB_LIMIT)
+                    {
+                        lock.unlock();
+                        (void)DMK::log().log_noexcept(DMK::LogLevel::Warning, "LipSync: no worker capacity for a line");
+                        return;
+                    }
                     m_jobs.push_back(std::move(job));
                 }
                 m_wake.notify_one();
@@ -176,17 +183,34 @@ namespace SoundFramework::game::speech
             void cancel(std::uint64_t ticket)
             {
                 const std::lock_guard lock(m_mutex);
-                std::erase_if(m_jobs, [&](const Job &job) { return job.ticket == ticket; });
-                m_cancelled.push_back(ticket);
+                if (std::erase_if(m_jobs, [&](const Job &job) { return job.ticket == ticket; }) == 0 &&
+                    m_cancelled.size() < JOB_LIMIT)
+                {
+                    m_cancelled.push_back(ticket);
+                }
             }
 
             [[nodiscard]] std::vector<Result> take()
             {
-                const std::lock_guard lock(m_mutex);
-                return std::exchange(m_done, {});
+                std::unique_lock lock(m_mutex, std::try_to_lock);
+                if (!lock.owns_lock())
+                {
+                    return {};
+                }
+                const bool full = m_done.size() == JOB_LIMIT;
+                auto results = std::exchange(m_done, {});
+                lock.unlock();
+                if (full)
+                {
+                    m_wake.notify_one();
+                }
+                return results;
             }
 
         private:
+            /// Bound each queue when scripts submit lines faster than the decoder or the main thread can run.
+            static constexpr std::size_t JOB_LIMIT = 64;
+
             /** @brief A line being worked on: its features once prepared, and the parts still to compute. */
             struct Line
             {
@@ -213,24 +237,27 @@ namespace SoundFramework::game::speech
             [[nodiscard]] bool collect(const std::stop_token &stop)
             {
                 std::unique_lock lock(m_mutex);
-                if (!m_wake.wait(lock, stop, [this] { return !m_jobs.empty() || !m_lines.empty(); }))
+                // A pose track needs contiguous frames. Wait for the main thread before a full queue loses a part.
+                const auto ready = [this]() noexcept
+                { return m_done.size() < JOB_LIMIT && (!m_jobs.empty() || !m_lines.empty()); };
+                if (!m_wake.wait(lock, stop, ready))
                 {
                     return false;
                 }
-                for (Job &job : m_jobs)
-                {
-                    m_lines.push_back(
-                        Line{
-                            .job = std::move(job),
-                        }
-                    );
-                }
-                m_jobs.clear();
                 for (const std::uint64_t ticket : m_cancelled)
                 {
                     std::erase_if(m_lines, [&](const Line &line) { return line.job.ticket == ticket; });
                 }
                 m_cancelled.clear();
+                while (!m_jobs.empty() && m_lines.size() < JOB_LIMIT)
+                {
+                    m_lines.push_back(
+                        Line{
+                            .job = std::move(m_jobs.front()),
+                        }
+                    );
+                    m_jobs.pop_front();
+                }
                 return true;
             }
 
@@ -944,7 +971,7 @@ namespace SoundFramework::game::speech
                     offset
                 );
                 const bool pending = performance.mouth_pending;
-                ticket = lip_drive::perform(id, std::move(performance));
+                ticket = lip_drive::perform(id, performance);
                 if (pending && ticket != 0)
                 {
                     s_lip_worker.submit(
@@ -1114,6 +1141,31 @@ namespace SoundFramework::game::speech
                     return true;
                 }
             );
+        }
+
+        /** @brief A file check can outlive its entity. Look up the saved id again before the proxy call. */
+        void play_entity_voice(const audio::EntityVoice &voice)
+        {
+            if (!entities::play_voice(voice.entity, voice.path.c_str()))
+            {
+                (void)DMK::log()
+                    .try_log(DMK::LogLevel::Warning, "sfw_say_at: no audio proxy for entity {:#x}", voice.entity);
+                return;
+            }
+            (void)DMK::log().try_log(
+                DMK::LogLevel::Info,
+                "sfw_say_at: {} at entity {:#x} ({} ms)",
+                voice.path,
+                voice.entity,
+                voice.duration_ms
+            );
+            if (voice.mouth && lip_drive::has_character(voice.entity))
+            {
+                const VoiceFace face{
+                    .entity = voice.entity,
+                };
+                (void)follow_voice(voice.path + ".ogg", std::span{&face, 1}, voice.duration_ms);
+            }
         }
 
         [[nodiscard]] std::string text_key_of(const packs::LineDef &line, std::size_t take)
@@ -1400,6 +1452,7 @@ namespace SoundFramework::game::speech
 
     void on_save_load() noexcept
     {
+        audio::discard_entity_voices();
         if (!s_enabled)
         {
             return;
@@ -1517,19 +1570,16 @@ namespace SoundFramework::game::speech
         follow_up(context(), id, speak_man, voice_path + ".ogg", std::nullopt, {}, {}, false, {}, 1.0f, true);
     }
 
-    std::uint64_t follow_cutscene_line(
-        const std::string &voice_file,
-        const std::vector<CutsceneFace> &faces,
-        std::uint32_t duration_ms
-    )
+    std::uint64_t follow_voice(std::string voice_file, std::span<const VoiceFace> faces, std::uint32_t duration_ms)
     {
         if (!lip_drive::active())
         {
             return 0;
         }
         const int offset = s_lip_offset_ms.load(std::memory_order_relaxed);
-        std::vector<std::uint64_t> tickets;
-        for (const CutsceneFace &face : faces)
+        std::uint64_t first = 0;
+        std::vector<std::uint64_t> others;
+        for (const VoiceFace &face : faces)
         {
             const std::uint64_t ticket = lip_drive::perform(
                 face.entity,
@@ -1545,30 +1595,34 @@ namespace SoundFramework::game::speech
             if (ticket != 0)
             {
                 lip_drive::sound_started(ticket);
-                tickets.push_back(ticket);
+                if (first == 0)
+                {
+                    first = ticket;
+                }
+                else
+                {
+                    others.push_back(ticket);
+                }
             }
         }
-        if (tickets.empty())
+        if (first == 0)
         {
             return 0;
         }
         s_lip_worker.submit(
             LipWorker::Job{
-                .ticket = tickets.front(),
-                .voice_file = voice_file,
+                .ticket = first,
+                .voice_file = std::move(voice_file),
                 .learned = s_lip_model != nullptr && s_lip_advanced.load(std::memory_order_relaxed),
                 .lead_ms = static_cast<std::uint32_t>(std::max(offset, 0)),
                 .quiet = true,
             }
         );
-        if (tickets.size() > 1)
+        if (!others.empty())
         {
-            s_shared_mouths.insert_or_assign(
-                tickets.front(),
-                std::vector<std::uint64_t>(tickets.begin() + 1, tickets.end())
-            );
+            s_shared_mouths.insert_or_assign(first, std::move(others));
         }
-        return tickets.front();
+        return first;
     }
 
     void end_cutscene_line(std::uint64_t id)
@@ -1608,6 +1662,17 @@ namespace SoundFramework::game::speech
                 DMK::LogLevel::Error,
                 "Speech: the line watch failed; current and waiting lines are no longer watched"
             );
+        }
+        for (const auto &voice : audio::take_entity_voices())
+        {
+            try
+            {
+                play_entity_voice(voice);
+            }
+            catch (...)
+            {
+                (void)DMK::log().log_noexcept(DMK::LogLevel::Error, "sfw_say_at: entity voice request failed");
+            }
         }
         try
         {
