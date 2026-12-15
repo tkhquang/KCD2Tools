@@ -1160,6 +1160,22 @@ namespace SoundFramework::game::speech
         }
     }
 
+    void show_line_subtitle(
+        const std::string &speaker,
+        const std::string &subtitle,
+        std::optional<std::uint32_t> length_ms
+    ) noexcept
+    {
+        std::uint8_t *const ctx = s_enabled ? context() : nullptr;
+        if (ctx == nullptr || subtitle.empty())
+        {
+            return;
+        }
+        // The new subtitle replaces a framework line's, so that line's end must not clear it.
+        s_subtitle_watch = 0;
+        show_subtitle(ctx, speaker, subtitle, length_ms.value_or(SUBTITLE_FALLBACK_MS), false);
+    }
+
     bool
     say(const std::string &entity_name,
         const std::string &voice_path,

@@ -2,6 +2,10 @@
 
 All notable changes to the SoundFramework mod will be documented in this file.
 
+## [Unreleased]
+
+- New: `sfw_say_at` console command plays a game voice line at any character or object, including ones that cannot speak, such as a stand-in model. The voice moves its mouth.
+
 ## [1.4.0] - Lip Sync for Mod Cutscenes
 
 - New: mouths now move in mods' own cutscenes, in every language.

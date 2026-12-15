@@ -117,6 +117,7 @@ Open the game console with `~`.
 | `sfw_play <sound> [x y z]` | Plays a pack sound at a world position, or at the camera. |
 | `sfw_stop <sound>` / `sfw_stop_all` | Stops a sound / every framework sound. |
 | `sfw_say <entity> <line or voice path> ...` | An NPC says a pack voice line, or speaks a recording. |
+| `sfw_say_at <entity> <voice path> [range:<m>] [mouth:off] [subtitle]` | Plays a game voice line at any entity, even one that cannot speak, and moves its mouth. |
 | `sfw_cutscene_actors <voice> [entity ...]` | Names who speaks a line in a mod's cutscene (see the [modding guide](docs/MODDING.md#lip-movement-in-your-cutscenes)). |
 | `sfw_lipsync_offset <ms>` | Moves the mouth earlier or later. |
 | `sfw_mood_override <mood> [pose:weight ...]` / `sfw_mood_dump <mood>` | Tries mood values live / writes a mood to the log. |

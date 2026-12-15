@@ -194,6 +194,8 @@ Each row is the key, the source text and the translated text. Add the same files
 sfw_say Dude Localization/dialog/open_world/lazne_a_lazebnice/aals_obje_lazebnice_ale_ty_uz__wAcW mood:surprised You're already undressed?
 ```
 
+`sfw_say` needs an NPC that can speak. `sfw_say_at <entity name> <voice path> [range:<metres>] [mouth:off] [speaker:<name key>] [subtitle text]` plays the recording at any entity instead, such as a hidden NPC's stand-in model, and follows it while it plays. It sounds like an NPC's bark, heard up to 10, 20 (default), 35, 50, 100 or 200 metres, and NPCs do not react to it. When the entity has a face, the voice moves its mouth over any mouth animation it plays; `mouth:off` leaves the face alone. A script can check for the command first: the console variable `sfw_say_at_ok` reads `1` when it is there.
+
 ### Replacing the game's voice lines
 
 `ReplacesVoice` takes game line keys. Each time an NPC is about to say one of those lines, your line plays instead, with your recording, text and mood:
@@ -264,6 +266,7 @@ Without a pack line, `sfw_cutscene_actors <voice> <entity> [entity ...]` names t
 | `sfw_stop <sound>` | Stops every playing copy of a sound. |
 | `sfw_stop_all` | Stops every framework sound. |
 | `sfw_say <entity> <line or voice path> ...` | An NPC says a voice line (see Saying a line). |
+| `sfw_say_at <entity> <voice path> ...` | Plays a recording at any entity, even one that cannot speak (see Saying a line). |
 | `sfw_cutscene_actors <voice> [entity ...]` | Names the actors whose mouths follow a recording in a cutscene, for the session. No entities forgets it (see Lip movement in your cutscenes). |
 | `sfw_mood_override <mood> [pose:weight ...]` | Changes a mood until the next reload. |
 | `sfw_mood_dump <mood>` | Writes a mood's poses to the log. |

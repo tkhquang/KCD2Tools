@@ -194,6 +194,24 @@ namespace SoundFramework::game::entities
         return reinterpret_cast<GetIdFn>(vtable_of(entity)[constants::ENTITY_GET_ID_SLOT])(entity);
     }
 
+    std::optional<Position> position_of(std::uint32_t id) noexcept
+    {
+        void *const system = s_enabled.load(std::memory_order_acquire) ? entity_system() : nullptr;
+        if (system == nullptr || id == 0)
+        {
+            return std::nullopt;
+        }
+        const void *const entity =
+            reinterpret_cast<GetEntityFn>(vtable_of(system)[constants::ENTITY_SYSTEM_GET_ENTITY_SLOT])(system, id);
+        if (!is_entity(entity))
+        {
+            return std::nullopt;
+        }
+        Position at{};
+        (void)reinterpret_cast<GetWorldPosFn>(vtable_of(entity)[constants::ENTITY_GET_WORLD_POS_SLOT])(entity, &at);
+        return at;
+    }
+
     bool any_near(const std::vector<std::string> &names, const Position &at, float radius) noexcept
     {
         const float limit = radius * radius;

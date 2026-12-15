@@ -8,6 +8,7 @@
 #include "constants.hpp"
 #include "game/cutscene_voices.hpp"
 #include "game/speech.hpp"
+#include "game/voice_at.hpp"
 #include "game/voice_catalog.hpp"
 #include "packs/sound_def.hpp"
 
@@ -50,6 +51,9 @@ namespace SoundFramework::game::commands
 
         constexpr const char *LINES_CVAR = "sfw_lines_text";
         constexpr const char *LINES_CVAR_HELP = "The voice line catalog's search text, then its answer.";
+        // Scripts read it to know that sfw_say_at exists: "1" while the commands are registered.
+        constexpr const char *SAY_AT_CVAR = "sfw_say_at_ok";
+        constexpr const char *SAY_AT_CVAR_HELP = "1 when the sfw_say_at command is available.";
         // A page goes over a console variable and a script shows a few dozen rows at a time.
         constexpr std::size_t MAX_LINES_PAGE = 200;
 
@@ -148,6 +152,35 @@ namespace SoundFramework::game::commands
                 );
             }
             return is_string_variable(cvar) ? cvar : nullptr;
+        }
+
+        /** @brief Sets the sfw_say_at marker, registering it first when no loaded copy did. */
+        void set_say_at_marker(void *console, const char *value) noexcept
+        {
+            void *const *slots = vtable_of(console);
+            void *cvar = reinterpret_cast<GetCVarFn>(slots[constants::CONSOLE_GET_CVAR_SLOT])(console, SAY_AT_CVAR);
+            if (cvar == nullptr)
+            {
+                // The console keeps the name and help pointers, so they must outlive this module.
+                const char *const name = leaked_copy(SAY_AT_CVAR);
+                const char *const help = leaked_copy(SAY_AT_CVAR_HELP);
+                if (name == nullptr || help == nullptr)
+                {
+                    return;
+                }
+                cvar = reinterpret_cast<RegisterStringFn>(slots[constants::CONSOLE_REGISTER_STRING_SLOT])(
+                    console,
+                    name,
+                    value,
+                    0,
+                    help,
+                    nullptr
+                );
+            }
+            if (is_string_variable(cvar))
+            {
+                reinterpret_cast<SetStringFn>(vtable_of(cvar)[constants::CVAR_SET_STRING_SLOT])(cvar, value);
+            }
         }
 
         [[nodiscard]] std::string_view lines_text() noexcept
@@ -357,6 +390,62 @@ namespace SoundFramework::game::commands
             );
         }
 
+        void cmd_say_at(void *args)
+        {
+            guarded(
+                "sfw_say_at",
+                [args]
+                {
+                    const int count = arg_count(args);
+                    if (count < 3)
+                    {
+                        DMK::log().warning(
+                            "sfw_say_at: usage sfw_say_at <entity name> <voice path> [range:<metres>] [mouth:off] "
+                            "[speaker:<name key>] [subtitle text]"
+                        );
+                        return;
+                    }
+                    constexpr std::string_view range_prefix = "range:";
+                    constexpr std::string_view speaker_prefix = "speaker:";
+                    constexpr std::string_view mouth_off = "mouth:off";
+                    std::string_view range;
+                    std::string speaker;
+                    bool mouth = true;
+                    int first_text = 3;
+                    for (; first_text < count; ++first_text)
+                    {
+                        const std::string_view option = arg(args, first_text);
+                        if (option.starts_with(range_prefix))
+                        {
+                            range = option.substr(range_prefix.size());
+                        }
+                        else if (option.starts_with(speaker_prefix))
+                        {
+                            speaker = std::string(option.substr(speaker_prefix.size()));
+                        }
+                        else if (option == mouth_off)
+                        {
+                            mouth = false;
+                        }
+                        else
+                        {
+                            break;
+                        }
+                    }
+                    std::string subtitle;
+                    for (int i = first_text; i < count; ++i)
+                    {
+                        if (!subtitle.empty())
+                        {
+                            subtitle.push_back(' ');
+                        }
+                        subtitle.append(arg(args, i));
+                    }
+                    (void)voice_at::say_at(std::string(arg(args, 1)), arg(args, 2), range, speaker, subtitle, mouth);
+                }
+            );
+        }
+
         void cmd_cutscene_actors(void *args)
         {
             guarded(
@@ -536,6 +625,13 @@ namespace SoundFramework::game::commands
                 "voice line, or speaks a localization voice file (no extension) with optional mood and text"
             },
             Command{
+                "sfw_say_at",
+                &cmd_say_at,
+                "sfw_say_at <entity name> <voice path> [range:<metres>] [mouth:off] [speaker:<name key>] [subtitle "
+                "text]: plays a game voice file at any entity, actor or not, as a bark heard up to 10, 20 (default), "
+                "35, 50, 100 or 200 m; the voice moves the entity's mouth unless mouth:off"
+            },
+            Command{
                 "sfw_cutscene_actors",
                 &cmd_cutscene_actors,
                 "sfw_cutscene_actors <voice> [entity ...]: when a cutscene plays this voice (path or file name), "
@@ -629,6 +725,7 @@ namespace SoundFramework::game::commands
                     add(console, command.name, command.fn, 0, command.help);
                 }
                 s_lines_cvar = find_or_register_lines_cvar(console);
+                set_say_at_marker(console, "1");
                 s_registered.store(true, std::memory_order_release);
                 return Reconciled{
                     .change = Reconciled::Change::Added,
@@ -639,6 +736,7 @@ namespace SoundFramework::game::commands
             {
                 (void)remove(console, command.name);
             }
+            set_say_at_marker(console, "0");
             s_registered.store(false, std::memory_order_release);
             return Reconciled{
                 .change = Reconciled::Change::Removed,
@@ -654,9 +752,9 @@ namespace SoundFramework::game::commands
             case Reconciled::Change::Added:
                 (void)DMK::log().try_log(
                     DMK::LogLevel::Info,
-                    "Commands: sfw_play, sfw_say, sfw_cutscene_actors, sfw_lipsync_offset, sfw_mood_override, "
-                    "sfw_mood_dump, sfw_stop, sfw_stop_all, sfw_reload, sfw_list, sfw_lines_find and sfw_lines_line "
-                    "added (main thread {})",
+                    "Commands: sfw_play, sfw_say, sfw_say_at, sfw_cutscene_actors, sfw_lipsync_offset, "
+                    "sfw_mood_override, sfw_mood_dump, sfw_stop, sfw_stop_all, sfw_reload, sfw_list, sfw_lines_find "
+                    "and sfw_lines_line added (main thread {})",
                     GetCurrentThreadId()
                 );
                 break;

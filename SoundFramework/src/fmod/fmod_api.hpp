@@ -53,6 +53,22 @@ namespace SoundFramework::fmod
     // FMOD_STUDIO_STOP_MODE.
     inline constexpr int STOP_IMMEDIATE = 1;
 
+    // FMOD_STUDIO_EVENT_CALLBACK_TYPE bits.
+    inline constexpr std::uint32_t EVENT_CALLBACK_DESTROYED = 0x00000002;
+    inline constexpr std::uint32_t EVENT_CALLBACK_CREATE_PROGRAMMER_SOUND = 0x00000080;
+    inline constexpr std::uint32_t EVENT_CALLBACK_DESTROY_PROGRAMMER_SOUND = 0x00000100;
+
+    /** @brief FMOD_STUDIO_PROGRAMMER_SOUND_PROPERTIES: the sound a programmer instrument plays. */
+    struct ProgrammerSoundProperties
+    {
+        const char *name;
+        void *sound;
+        int subsound_index;
+    };
+
+    /** @brief FMOD_STUDIO_EVENT_CALLBACK. */
+    using EventCallback = Result(__stdcall *)(std::uint32_t type, void *instance, void *parameters);
+
     // FMOD_MODE bits.
     inline constexpr std::uint32_t MODE_LOOP_OFF = 0x00000001;
     inline constexpr std::uint32_t MODE_LOOP_NORMAL = 0x00000002;
@@ -113,6 +129,8 @@ namespace SoundFramework::fmod
         Result(__stdcall *event_set_pitch)(void *instance, float pitch) = nullptr;
         Result(__stdcall *event_get_playback_state)(void *instance, int *state) = nullptr;
         Result(__stdcall *event_get_user_data)(void *instance, void **user_data) = nullptr;
+        Result(__stdcall *event_set_user_data)(void *instance, void *user_data) = nullptr;
+        Result(__stdcall *event_set_callback)(void *instance, EventCallback callback, std::uint32_t mask) = nullptr;
         Result(__stdcall *event_start)(void *instance) = nullptr;
         Result(__stdcall *event_stop)(void *instance, int mode) = nullptr;
         Result(__stdcall *event_release)(void *instance) = nullptr;

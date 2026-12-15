@@ -51,6 +51,7 @@ add_library(sndfw_packs STATIC
   src/packs/sound_def.cpp
   src/packs/catalog.cpp
   src/packs/cutscene_table.cpp
+  src/packs/voice_events.cpp
   src/packs/voice_lines.cpp
   src/packs/zip_reader.cpp
   src/audio/voice_analysis.cpp
@@ -119,6 +120,7 @@ set(COMMON_SOURCES
   src/game/save_load_hook.cpp
   src/game/speak_hook.cpp
   src/game/speech.cpp
+  src/game/voice_at.cpp
   src/game/voice_catalog.cpp
 )
 

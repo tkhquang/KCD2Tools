@@ -10,6 +10,7 @@
 #include "game/game_clock.hpp"
 #include "game/lip_drive.hpp"
 #include "game/speech.hpp"
+#include "game/voice_at.hpp"
 
 #include <windows.h>
 
@@ -30,6 +31,7 @@ namespace SoundFramework::game::main_thread
             entities::on_frame();
             cutscene_voices::on_frame();
             speech::on_frame();
+            voice_at::on_frame();
             lip_drive::on_frame();
         }
     } // namespace

@@ -7,6 +7,7 @@
 #include "packs/cutscene_table.hpp"
 #include "packs/ini_document.hpp"
 #include "packs/sound_def.hpp"
+#include "packs/voice_events.hpp"
 #include "packs/voice_lines.hpp"
 
 #include <windows.h>
@@ -535,6 +536,33 @@ day  </Cell></Row>
     }
 } // namespace
 
+namespace
+{
+    void test_voice_events()
+    {
+        CHECK(bark_event("") == "event:/voice/dialog/bark_020");
+        CHECK(bark_event("10") == "event:/voice/dialog/bark_010");
+        CHECK(bark_event("035") == "event:/voice/dialog/bark_035");
+        CHECK(bark_event("200") == "event:/voice/dialog/bark_200");
+        CHECK(bark_event("Inner") == "event:/voice/dialog/bark_inner");
+        CHECK(!bark_event("15").has_value());
+        CHECK(!bark_event("0").has_value());
+        CHECK(!bark_event("2000").has_value());
+        CHECK(!bark_event("-20").has_value());
+        CHECK(!bark_event("20m").has_value());
+
+        const std::string line = "Localization/dialog/open_world/crime_reaction_barks/obecne_reakce/"
+                                 "amil_nast_nastvane__tahni_pryc_rjhm";
+        CHECK(voice_file(line) == line + ".ogg");
+        CHECK(voice_file(line + ".OGG") == line + ".OGG");
+        CHECK(voice_file("Localization\\dialog\\x\\line") == "Localization/dialog/x/line.ogg");
+        CHECK(!voice_file("").has_value());
+        CHECK(!voice_file("line_without_folder").has_value());
+        CHECK(!voice_file("/line").has_value());
+        CHECK(!voice_file("Localization/dialog/").has_value());
+    }
+} // namespace
+
 int main(int argc, char **argv)
 {
     if (argc >= 6 && std::string_view{argv[1]} == "voice-lines")
@@ -553,6 +581,7 @@ int main(int argc, char **argv)
     test_catalog();
     test_cutscene_table();
     test_voice_lines();
+    test_voice_events();
     if (s_failures != 0)
     {
         std::printf("%d check(s) failed\n", s_failures);
