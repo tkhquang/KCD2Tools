@@ -148,6 +148,8 @@ ReplacesVoice = zaty_strazny_z_*
 [/code]
 The [url=https://github.com/tkhquang/KCD2Tools/blob/main/SoundFramework/docs/MODDING.md]modding guide[/url] covers every key, the bus names, voice recordings and text tables, moods, and how to find the game's event paths and line keys. [b]Stop Right There, Criminal Scum[/b] is a complete example pack.
 
+Lua mods can read the Sound Framework version with [b]System.GetCVar("sfw_version")[/b]. Treat a missing or empty value as unavailable.
+
 Please list Sound Framework as a requirement on your mod page. Share your packs and ask for help in the [url=https://discord.gg/wzhhsQRnkZ]KCD Modding Community[/url] Discord.
 
 [size=5]Known Limitations[/size]

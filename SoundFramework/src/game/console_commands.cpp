@@ -13,6 +13,7 @@
 #include "game/voice_catalog.hpp"
 #include "packs/sound_def.hpp"
 #include "packs/voice_lines.hpp"
+#include "version.hpp"
 
 #include <windows.h>
 
@@ -52,6 +53,8 @@ namespace SoundFramework::game::commands
                                                       const char *help,
                                                       void *change_function);
 
+        constexpr const char *VERSION_CVAR = "sfw_version";
+        constexpr const char *VERSION_CVAR_HELP = "SoundFramework version while its console commands are available.";
         constexpr const char *LINES_CVAR = "sfw_lines_text";
         constexpr const char *LINES_CVAR_HELP = "The voice line catalog's search text, then its answer.";
         // A page goes over a console variable and a script shows a few dozen rows at a time.
@@ -120,38 +123,41 @@ namespace SoundFramework::game::commands
             return block;
         }
 
-        [[nodiscard]] bool is_string_variable(const void *cvar) noexcept
-        {
-            return cvar != nullptr && reinterpret_cast<std::uintptr_t>(vtable_of(cvar)) == s_anchors.cvar_string_vtable;
-        }
-
         /**
-         * @brief The variable the catalog's commands talk over, or null when it is not a string variable. The first
-         *        loaded copy of the framework registers it; it outlives that copy, so a later copy finds it.
+         * @brief Finds a string variable by name. Supply @p help to register it if absent.
+         * @details The console retains variables across hot reloads, so each new module reuses the same object.
          */
-        [[nodiscard]] void *find_or_register_lines_cvar(void *console) noexcept
+        [[nodiscard]] void *string_variable(void *console, const char *name, const char *help = nullptr) noexcept
         {
-            void *const *slots = vtable_of(console);
-            void *cvar = reinterpret_cast<GetCVarFn>(slots[constants::CONSOLE_GET_CVAR_SLOT])(console, LINES_CVAR);
-            if (cvar == nullptr)
+            if (s_anchors.cvar_string_vtable == 0)
             {
-                // The console keeps the name and help pointers, so they must outlive this module.
-                const char *const name = leaked_copy(LINES_CVAR);
-                const char *const help = leaked_copy(LINES_CVAR_HELP);
-                if (name == nullptr || help == nullptr)
+                return nullptr;
+            }
+            void *const *slots = vtable_of(console);
+            void *cvar = reinterpret_cast<GetCVarFn>(slots[constants::CONSOLE_GET_CVAR_SLOT])(console, name);
+            if (cvar == nullptr && help != nullptr)
+            {
+                // The console keeps the name and help pointers after the module unloads.
+                const char *const stored_name = leaked_copy(name);
+                const char *const stored_help = leaked_copy(help);
+                if (stored_name == nullptr || stored_help == nullptr)
                 {
                     return nullptr;
                 }
                 cvar = reinterpret_cast<RegisterStringFn>(slots[constants::CONSOLE_REGISTER_STRING_SLOT])(
                     console,
-                    name,
+                    stored_name,
                     "",
                     0,
-                    help,
+                    stored_help,
                     nullptr
                 );
             }
-            return is_string_variable(cvar) ? cvar : nullptr;
+            if (cvar == nullptr || reinterpret_cast<std::uintptr_t>(vtable_of(cvar)) != s_anchors.cvar_string_vtable)
+            {
+                return nullptr;
+            }
+            return cvar;
         }
 
         [[nodiscard]] std::string_view lines_text() noexcept
@@ -161,10 +167,13 @@ namespace SoundFramework::game::commands
             return text != nullptr ? std::string_view{text} : std::string_view{};
         }
 
-        void set_lines_text(const std::string &text) noexcept
+        void set_string(void *cvar, const char *text) noexcept
         {
-            const auto set = reinterpret_cast<SetStringFn>(vtable_of(s_lines_cvar)[constants::CVAR_SET_STRING_SLOT]);
-            set(s_lines_cvar, text.c_str());
+            if (cvar != nullptr)
+            {
+                const auto set = reinterpret_cast<SetStringFn>(vtable_of(cvar)[constants::CVAR_SET_STRING_SLOT]);
+                set(cvar, text);
+            }
         }
 
         [[nodiscard]] voice_catalog::Languages languages()
@@ -212,7 +221,9 @@ namespace SoundFramework::game::commands
                     }
                     // A copy: the answer overwrites the variable this text lives in.
                     const std::string wanted{lines_text()};
-                    set_lines_text(voice_catalog::find(wanted, *first, std::min(*count, MAX_LINES_PAGE), languages()));
+                    const auto answer =
+                        voice_catalog::find(wanted, *first, std::min(*count, MAX_LINES_PAGE), languages());
+                    set_string(s_lines_cvar, answer.c_str());
                 }
             );
         }
@@ -228,7 +239,8 @@ namespace SoundFramework::game::commands
                         DMK::log().warning("sfw_lines_line: {} is unavailable", LINES_CVAR);
                         return;
                     }
-                    set_lines_text(voice_catalog::line(arg(args, 1), languages()));
+                    const auto answer = voice_catalog::line(arg(args, 1), languages());
+                    set_string(s_lines_cvar, answer.c_str());
                 }
             );
         }
@@ -681,7 +693,8 @@ namespace SoundFramework::game::commands
                 {
                     add(console, command.name, command.fn, 0, command.help);
                 }
-                s_lines_cvar = find_or_register_lines_cvar(console);
+                s_lines_cvar = string_variable(console, LINES_CVAR, LINES_CVAR_HELP);
+                set_string(string_variable(console, VERSION_CVAR, VERSION_CVAR_HELP), version::VERSION_STRING);
                 s_registered.store(true, std::memory_order_release);
                 return Reconciled{
                     .change = Reconciled::Change::Added,
@@ -692,6 +705,8 @@ namespace SoundFramework::game::commands
             {
                 (void)remove(console, command.name);
             }
+            // The console retains the variable across reloads. Clear it so scripts can detect the gap.
+            set_string(string_variable(console, VERSION_CVAR), "");
             s_registered.store(false, std::memory_order_release);
             return Reconciled{
                 .change = Reconciled::Change::Removed,
@@ -743,9 +758,8 @@ namespace SoundFramework::game::commands
         {
             return {};
         }
-        const void *const cvar =
-            reinterpret_cast<GetCVarFn>(vtable_of(console)[constants::CONSOLE_GET_CVAR_SLOT])(console, name);
-        if (!is_string_variable(cvar))
+        const void *const cvar = string_variable(console, name);
+        if (cvar == nullptr)
         {
             return {};
         }

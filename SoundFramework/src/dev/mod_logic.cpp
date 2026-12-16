@@ -39,9 +39,6 @@
 #include <string>
 #include <utility>
 
-/// The version tag as a string literal, so Revision() can append the build stamp at compile time.
-#define SNDFW_DEV_VERSION "v" VERSION_STR(VERSION_MAJOR) "." VERSION_STR(VERSION_MINOR) "." VERSION_STR(VERSION_PATCH)
-
 namespace
 {
     /// The live Session for this generation. Empty before Init() and after a retired Shutdown().
@@ -203,7 +200,7 @@ extern "C"
      */
     __declspec(dllexport) const char *Revision() noexcept
     {
-        return SNDFW_DEV_VERSION " (" __DATE__ " " __TIME__ ")";
+        return "v" SNDFW_VERSION_LITERAL " (" __DATE__ " " __TIME__ ")";
     }
 
     /**

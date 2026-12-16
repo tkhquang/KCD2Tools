@@ -16,6 +16,7 @@
 /// Stringification helpers for the version macros.
 #define VERSION_STR_HELPER(x) #x
 #define VERSION_STR(x) VERSION_STR_HELPER(x)
+#define SNDFW_VERSION_LITERAL VERSION_STR(VERSION_MAJOR) "." VERSION_STR(VERSION_MINOR) "." VERSION_STR(VERSION_PATCH)
 
 namespace SoundFramework
 {
@@ -25,9 +26,10 @@ namespace SoundFramework
      */
     namespace version
     {
-        /** @brief Version tag for file names (e.g. "v0.1.0"). */
-        inline constexpr const char *VERSION_TAG =
-            "v" VERSION_STR(VERSION_MAJOR) "." VERSION_STR(VERSION_MINOR) "." VERSION_STR(VERSION_PATCH);
+        /// Lua scripts read the numeric version through sfw_version.
+        inline constexpr const char *VERSION_STRING = SNDFW_VERSION_LITERAL;
+        /// File names and logs use the prefixed release tag.
+        inline constexpr const char *VERSION_TAG = "v" SNDFW_VERSION_LITERAL;
 
         /** @brief Date of compilation. */
         inline constexpr const char *BUILD_DATE = __DATE__;

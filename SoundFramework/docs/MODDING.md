@@ -280,6 +280,17 @@ Without a pack line, `sfw_cutscene_actors <voice> <entity> [entity ...]` names t
 | `sfw_lines_find <first> <count>` | Searches the game's voice lines (see below). |
 | `sfw_lines_line <voice path>` | Gets one voice file's line. |
 
+### Checking the version from Lua
+
+The ASI and KCSE builds publish their version as `major.minor.patch` when they register the console commands.
+
+```lua
+local version = System.GetCVar("sfw_version") or ""
+local hasSoundFramework = version ~= ""
+```
+
+Use your fallback for a missing or empty value. Older builds may lack this variable. The framework clears it when it removes its commands. Compare version numbers one component at a time. A version check cannot guarantee that a specific command works.
+
 ### Listing the game's voice lines from a script
 
 A picker needs no list of its own: the framework reads every voice file of the game, its text in the game's language and who says it from the game's files. The first request in a session starts that on a background thread, which takes a few seconds. Later sessions load `KCD2_SoundFramework_lines.cache` beside the framework, which rebuilds when the game's files or languages change. Game Lua cannot call the framework, so a search goes over a console variable, and the answer is there on the next line of the script:
