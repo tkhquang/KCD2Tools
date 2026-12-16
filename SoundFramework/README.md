@@ -124,6 +124,8 @@ Open the game console with `~`.
 | `sfw_reload` / `sfw_list` | Reads every pack again / writes the catalog to the log. |
 | `sfw_lines_find <first> <count>` / `sfw_lines_line <voice path>` | Searches the game's voice lines for a script (see the [modding guide](docs/MODDING.md#listing-the-games-voice-lines-from-a-script)). |
 
+Lua mods can read the [Sound Framework version](docs/MODDING.md#checking-the-version-from-lua) with `System.GetCVar("sfw_version")`.
+
 ### Quick test
 
 No pack needed. Load a save, open the console and make Henry say other characters' lines in different moods:
