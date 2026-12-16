@@ -79,6 +79,28 @@ namespace SoundFramework::audio
      */
     [[nodiscard]] std::optional<std::uint32_t> length_ms(const std::string &game_path);
 
+    /** @brief A voice file that the worker opened for an entity. Only the main thread can call the entity. */
+    struct EntityVoice
+    {
+        std::uint32_t entity{};
+        std::string path;
+        std::uint32_t duration_ms{};
+        std::uint32_t generation{};
+        bool mouth{};
+    };
+
+    /**
+     * @brief Asks the audio worker to check the voice file before the game receives its extensionless path.
+     * @note Main thread only. The worker retains the entity id so it never needs a game pointer.
+     */
+    void request_entity_voice(std::uint32_t entity, std::string path, bool mouth);
+
+    /** @brief Invalidates requests from the previous world, even if the worker still has the file open. */
+    void discard_entity_voices() noexcept;
+
+    /** @brief Returns the checked voices for this frame, or an empty list if the worker has none ready. */
+    [[nodiscard]] std::vector<EntityVoice> take_entity_voices() noexcept;
+
     /** @brief A decoded recording: mono samples in -1..1 and their rate. */
     struct DecodedAudio
     {

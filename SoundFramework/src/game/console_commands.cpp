@@ -7,9 +7,12 @@
 #include "audio/engine.hpp"
 #include "constants.hpp"
 #include "game/cutscene_voices.hpp"
+#include "game/entity_tracker.hpp"
+#include "game/main_thread.hpp"
 #include "game/speech.hpp"
 #include "game/voice_catalog.hpp"
 #include "packs/sound_def.hpp"
+#include "packs/voice_lines.hpp"
 
 #include <windows.h>
 
@@ -26,6 +29,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace SoundFramework::game::commands
@@ -357,6 +361,50 @@ namespace SoundFramework::game::commands
             );
         }
 
+        void cmd_say_at(void *args) noexcept
+        {
+            guarded(
+                "sfw_say_at",
+                [args]() -> void
+                {
+                    if (!main_thread::is_main_thread() || !s_anchors.entity_voice)
+                    {
+                        (void)DMK::log().log_noexcept(
+                            DMK::LogLevel::Warning,
+                            "sfw_say_at: entity playback unavailable"
+                        );
+                        return;
+                    }
+                    const int count = arg_count(args);
+                    if (count != 3 && (count != 4 || arg(args, 3) != "mouth:off"))
+                    {
+                        (void)DMK::log().log_noexcept(
+                            DMK::LogLevel::Warning,
+                            "sfw_say_at: usage sfw_say_at <entity name> <voice path> [mouth:off]"
+                        );
+                        return;
+                    }
+                    auto path = packs::voice_path(arg(args, 2));
+                    if (!path)
+                    {
+                        (void)DMK::log().log_noexcept(
+                            DMK::LogLevel::Warning,
+                            "sfw_say_at: expected a Localization/dialog/ voice path"
+                        );
+                        return;
+                    }
+                    const std::string name{arg(args, 1)};
+                    const std::uint32_t id = entities::find_id(name);
+                    if (id == 0)
+                    {
+                        (void)DMK::log().try_log(DMK::LogLevel::Warning, "sfw_say_at: no entity named '{}'", name);
+                        return;
+                    }
+                    audio::request_entity_voice(id, std::move(*path), count == 3);
+                }
+            );
+        }
+
         void cmd_cutscene_actors(void *args)
         {
             guarded(
@@ -536,6 +584,11 @@ namespace SoundFramework::game::commands
                 "voice line, or speaks a localization voice file (no extension) with optional mood and text"
             },
             Command{
+                "sfw_say_at",
+                &cmd_say_at,
+                "sfw_say_at <entity name> <voice path> [mouth:off]: plays a voice on an entity that need not speak"
+            },
+            Command{
                 "sfw_cutscene_actors",
                 &cmd_cutscene_actors,
                 "sfw_cutscene_actors <voice> [entity ...]: when a cutscene plays this voice (path or file name), "
@@ -654,9 +707,9 @@ namespace SoundFramework::game::commands
             case Reconciled::Change::Added:
                 (void)DMK::log().try_log(
                     DMK::LogLevel::Info,
-                    "Commands: sfw_play, sfw_say, sfw_cutscene_actors, sfw_lipsync_offset, sfw_mood_override, "
-                    "sfw_mood_dump, sfw_stop, sfw_stop_all, sfw_reload, sfw_list, sfw_lines_find and sfw_lines_line "
-                    "added (main thread {})",
+                    "Commands: sfw_play, sfw_say, sfw_say_at, sfw_cutscene_actors, sfw_lipsync_offset, "
+                    "sfw_mood_override, sfw_mood_dump, sfw_stop, sfw_stop_all, sfw_reload, sfw_list, sfw_lines_find "
+                    "and sfw_lines_line added (main thread {})",
                     GetCurrentThreadId()
                 );
                 break;

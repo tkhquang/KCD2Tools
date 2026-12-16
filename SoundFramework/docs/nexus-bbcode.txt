@@ -105,8 +105,9 @@ Open [b]KCD2_SoundFramework.ini[/b] beside the mod with a text editor such as No
 Open the console with [b]~[/b].
 [list]
 [*][b]sfw_play <sound> [x y z][/b] - Plays a pack sound at a world position, or at the camera.[/*]
-[*][b]sfw_stop <sound>[/b] / [b]sfw_stop_all[/b] - Stops a sound / every framework sound.[/*]
+[*][b]sfw_stop <sound>[/b] / [b]sfw_stop_all[/b] - Stops one pack sound or all pack sounds.[/*]
 [*][b]sfw_say <entity> <line or voice path>[/b] - An NPC says a pack voice line, or speaks a recording.[/*]
+[*][b]sfw_say_at <entity> <voice path> [mouth:off][/b] - Plays a game voice that follows a named entity, even one that cannot speak.[/*]
 [*][b]sfw_lipsync_offset <ms>[/b] - Moves the mouth earlier or later.[/*]
 [*][b]sfw_mood_override <mood> [pose:weight ...][/b] / [b]sfw_mood_dump <mood>[/b] - Tries mood values live / writes a mood to the log.[/*]
 [*][b]sfw_reload[/b] / [b]sfw_list[/b] - Reads every pack again / writes the catalog to the log.[/*]
