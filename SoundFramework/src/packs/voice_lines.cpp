@@ -6,6 +6,7 @@
  */
 
 #include "packs/voice_lines.hpp"
+#include "constants.hpp"
 #include "packs/zip_reader.hpp"
 
 #include <algorithm>
@@ -382,6 +383,35 @@ namespace SoundFramework::packs
             }
             at = xml.find(RESPONSE_OPEN, end);
         }
+    }
+
+    std::optional<std::string> voice_path(std::string_view input)
+    {
+        constexpr std::string_view root = "localization/dialog/";
+        if (std::ranges::ends_with(input, VOICE_EXTENSION, {}, ascii_lower))
+        {
+            input.remove_suffix(VOICE_EXTENSION.size());
+        }
+        if (input.size() <= root.size() || input.size() > constants::MAX_VOICE_FILE_LENGTH)
+        {
+            return std::nullopt;
+        }
+        std::string path{input};
+        std::ranges::replace(path, '\\', '/');
+        if (!std::ranges::starts_with(path, root, {}, ascii_lower) || path.ends_with('/') || path.contains(':') ||
+            std::ranges::any_of(path, [](unsigned char c) { return c < 0x20; }))
+        {
+            return std::nullopt;
+        }
+        for (const auto part : std::string_view{path}.substr(root.size()) | std::views::split('/'))
+        {
+            const std::string_view segment{part};
+            if (segment.empty() || segment == "." || segment == "..")
+            {
+                return std::nullopt;
+            }
+        }
+        return path;
     }
 
     void VoiceLineBuilder::add_voice_file(std::string_view name)

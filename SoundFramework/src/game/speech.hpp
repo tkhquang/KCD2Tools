@@ -19,6 +19,7 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -83,17 +84,6 @@ namespace SoundFramework::game::speech
     [[nodiscard]] bool say_line(const std::string &entity_name, const std::string &line_name);
 
     /**
-     * @brief Shows @p subtitle headed by @p speaker (a name key, or empty) for a line that plays outside any speak
-     *        manager (sfw_say_at): for @p length_ms when known, else for a default time.
-     * @note Main thread only.
-     */
-    void show_line_subtitle(
-        const std::string &speaker,
-        const std::string &subtitle,
-        std::optional<std::uint32_t> length_ms
-    ) noexcept;
-
-    /**
      * @brief Loads @p model for voice-driven mouths in advanced mode (null keeps the basic spectral mouth) and starts
      *        the worker that decodes lines and computes their mouths.
      * @note Setup/control-plane only.
@@ -143,8 +133,8 @@ namespace SoundFramework::game::speech
      */
     void follow_game_line(const void *speak_man, const std::string &voice_path);
 
-    /** @brief A face a cutscene voice line moves. */
-    struct CutsceneFace
+    /** @brief A character whose mouth follows a voice file. */
+    struct VoiceFace
     {
         std::uint32_t entity = 0;
         /// lip_drive::Performance::follow_motion: no known speaker, so the face follows its own mouth motion.
@@ -152,14 +142,13 @@ namespace SoundFramework::game::speech
     };
 
     /**
-     * @brief A cutscene voice line @p voice_file (localization path plus .ogg) has just started its sound: its voice
-     *        drives the mouths of @p faces from now on, in place of the cutscene's own articulation. sfw_say_at lines
-     *        use it too: it needs no speak manager, only the face's entity.
+     * @brief Drives @p faces from a voice file under Localization/dialog/ with the .ogg suffix.
+     * @param duration_ms A standalone line needs a deadline if the decoder fails. A cutscene supplies a stop event.
      * @return An id for end_cutscene_line(), or 0 when no face started.
-     * @note Main thread only, when follows_game_lines() said so.
+     * @note Main thread only.
      */
     [[nodiscard]] std::uint64_t
-    follow_cutscene_line(const std::string &voice_file, const std::vector<CutsceneFace> &faces);
+    follow_voice(std::string voice_file, std::span<const VoiceFace> faces, std::uint32_t duration_ms = 0);
 
     /**
      * @brief Ends the cutscene line @p id because its sound stopped: its faces stop at once.

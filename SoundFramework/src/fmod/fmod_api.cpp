@@ -55,8 +55,6 @@ namespace SoundFramework::fmod
         ok = bind(studio, "FMOD_Studio_EventInstance_SetPitch", out.event_set_pitch) && ok;
         ok = bind(studio, "FMOD_Studio_EventInstance_GetPlaybackState", out.event_get_playback_state) && ok;
         ok = bind(studio, "FMOD_Studio_EventInstance_GetUserData", out.event_get_user_data) && ok;
-        ok = bind(studio, "FMOD_Studio_EventInstance_SetUserData", out.event_set_user_data) && ok;
-        ok = bind(studio, "FMOD_Studio_EventInstance_SetCallback", out.event_set_callback) && ok;
         ok = bind(studio, "FMOD_Studio_EventInstance_Start", out.event_start) && ok;
         ok = bind(studio, "FMOD_Studio_EventInstance_Stop", out.event_stop) && ok;
         ok = bind(studio, "FMOD_Studio_EventInstance_Release", out.event_release) && ok;

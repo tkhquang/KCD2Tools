@@ -1,6 +1,6 @@
 /**
  * @file game/entity_tracker.cpp
- * @brief Name-to-entity resolution and per-frame position reads through the entity system's vtables.
+ * @brief Entity lookup, voice playback and position updates on the main thread.
  *
  * A tracked entity is found once by name, then re-read every frame by id: GetEntity returns nullptr once the id's
  * entity is gone (the id carries a salt), and the name is searched again at most twice a second while it is missing.
@@ -14,6 +14,7 @@
 #include <windows.h>
 
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <exception>
 #include <memory>
@@ -27,6 +28,27 @@ namespace SoundFramework::game::entities
         using FindByNameFn = void *(__fastcall *)(void *system, const char *name);
         using GetIdFn = std::uint32_t(__fastcall *)(const void *entity);
         using GetWorldPosFn = Position *(__fastcall *)(const void *entity, Position *out);
+
+        /**
+         * @brief MSVC places the entity in RCX, the shared_ptr result buffer in RDX and the proxy type in R8D.
+         * @details The game copies both the object and its control block into the result. The entity keeps a separate
+         *          reference. A raw pointer result would leak one reference per line.
+         */
+        using EntityProxy = std::shared_ptr<void>;
+        static_assert(sizeof(EntityProxy) == 0x10);
+        using CreateProxyFn = EntityProxy *(__fastcall *)(void *entity, EntityProxy *out, int type);
+
+        /** @brief PlayFile takes this record by reference as its fifth argument. Zero flags request no callbacks. */
+        struct AudioCallbackInfo
+        {
+            void *owner{};
+            void *user_data{};
+            void *user_data_owner{};
+            std::uint32_t flags{};
+        };
+        static_assert(offsetof(AudioCallbackInfo, flags) == 0x18);
+        static_assert(sizeof(AudioCallbackInfo) == 0x20);
+        using PlayFileFn = void(__fastcall *)(void *, const char *, float, std::uint32_t, const AudioCallbackInfo &);
 
         constexpr std::uint64_t SEARCH_INTERVAL_MS = 500;
 
@@ -194,22 +216,34 @@ namespace SoundFramework::game::entities
         return reinterpret_cast<GetIdFn>(vtable_of(entity)[constants::ENTITY_GET_ID_SLOT])(entity);
     }
 
-    std::optional<Position> position_of(std::uint32_t id) noexcept
+    bool play_voice(std::uint32_t id, const char *path)
     {
-        void *const system = s_enabled.load(std::memory_order_acquire) ? entity_system() : nullptr;
-        if (system == nullptr || id == 0)
+        if (!s_enabled.load(std::memory_order_acquire) || !s_anchors.entity_voice)
         {
-            return std::nullopt;
+            return false;
         }
-        const void *const entity =
-            reinterpret_cast<GetEntityFn>(vtable_of(system)[constants::ENTITY_SYSTEM_GET_ENTITY_SLOT])(system, id);
+        void *const system = entity_system();
+        if (system == nullptr)
+        {
+            return false;
+        }
+        const auto get = reinterpret_cast<GetEntityFn>(vtable_of(system)[constants::ENTITY_SYSTEM_GET_ENTITY_SLOT]);
+        void *const entity = get(system, id);
         if (!is_entity(entity))
         {
-            return std::nullopt;
+            return false;
         }
-        Position at{};
-        (void)reinterpret_cast<GetWorldPosFn>(vtable_of(entity)[constants::ENTITY_GET_WORLD_POS_SLOT])(entity, &at);
-        return at;
+        EntityProxy proxy;
+        const auto create = reinterpret_cast<CreateProxyFn>(s_anchors.create_proxy);
+        create(entity, &proxy, constants::ENTITY_PROXY_AUDIO);
+        if (!proxy || reinterpret_cast<std::uintptr_t>(vtable_of(proxy.get())) != s_anchors.entity_audio_proxy_vtable)
+        {
+            return false;
+        }
+        // Match the speech manager's zero in XMM2. The game copies the path and owns playback after this call.
+        const auto play = reinterpret_cast<PlayFileFn>(s_anchors.play_file);
+        play(proxy.get(), path, 0.0f, constants::DEFAULT_AUDIO_PROXY_ID, {});
+        return true;
     }
 
     bool any_near(const std::vector<std::string> &names, const Position &at, float radius) noexcept

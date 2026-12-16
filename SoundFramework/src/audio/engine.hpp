@@ -11,11 +11,8 @@
 
 #include "fmod/fmod_api.hpp"
 
-#include <atomic>
 #include <cstdint>
 #include <filesystem>
-#include <memory>
-#include <mutex>
 #include <optional>
 #include <string>
 #include <vector>
@@ -61,54 +58,6 @@ namespace SoundFramework::audio
     void request_play(std::string name, std::optional<WorldPosition> at);
 
     /**
-     * @brief Where a placed voice line sounds; the main thread moves it while the engine plays the line.
-     * @note Thread safe.
-     */
-    class VoicePlace
-    {
-      public:
-        explicit VoicePlace(WorldPosition at) noexcept : m_at(at) {}
-
-        void move_to(WorldPosition at) noexcept
-        {
-            const std::lock_guard lock(m_mutex);
-            m_at = at;
-        }
-
-        [[nodiscard]] WorldPosition position() const noexcept
-        {
-            const std::lock_guard lock(m_mutex);
-            return m_at;
-        }
-
-        /** @brief The engine started the line's event: its sound begins now. */
-        void mark_started() noexcept
-        {
-            m_started.store(true, std::memory_order_release);
-        }
-
-        [[nodiscard]] bool started() const noexcept
-        {
-            return m_started.load(std::memory_order_acquire);
-        }
-
-      private:
-        mutable std::mutex m_mutex;
-        WorldPosition m_at;
-        std::atomic<bool> m_started{false};
-    };
-
-    /**
-     * @brief Plays the game voice file @p voice_file (localization path plus .ogg) through the game's voice event
-     *        @p event_path as its programmer sound, at @p place's position, which it follows until the line ends.
-     * @return A handle that expires once the line ended, failed or was dropped; the engine holds the only owner.
-     * @note Thread safe; carried out by the worker within a frame or two. The event starts through the start hook,
-     *       so the game's speech volume settings and the event log treat it as one of the game's own lines.
-     */
-    [[nodiscard]] std::weak_ptr<VoicePlace>
-    request_voice(std::string voice_file, std::string event_path, WorldPosition at);
-
-    /**
      * @brief Plays the sound with catalog key @p key in place of the game event instance @p event, at @p attributes
      *        (FMOD space) or at the listener, then keeps it on the event's position while the event lives.
      * @return False when the request queue is full (logged); the caller then leaves the game's event audible.
@@ -129,6 +78,28 @@ namespace SoundFramework::audio
      * @note Thread safe; opens the file header only.
      */
     [[nodiscard]] std::optional<std::uint32_t> length_ms(const std::string &game_path);
+
+    /** @brief A voice file that the worker opened for an entity. Only the main thread can call the entity. */
+    struct EntityVoice
+    {
+        std::uint32_t entity{};
+        std::string path;
+        std::uint32_t duration_ms{};
+        std::uint32_t generation{};
+        bool mouth{};
+    };
+
+    /**
+     * @brief Asks the audio worker to check the voice file before the game receives its extensionless path.
+     * @note Main thread only. The worker retains the entity id so it never needs a game pointer.
+     */
+    void request_entity_voice(std::uint32_t entity, std::string path, bool mouth);
+
+    /** @brief Invalidates requests from the previous world, even if the worker still has the file open. */
+    void discard_entity_voices() noexcept;
+
+    /** @brief Returns the checked voices for this frame, or an empty list if the worker has none ready. */
+    [[nodiscard]] std::vector<EntityVoice> take_entity_voices() noexcept;
 
     /** @brief A decoded recording: mono samples in -1..1 and their rate. */
     struct DecodedAudio

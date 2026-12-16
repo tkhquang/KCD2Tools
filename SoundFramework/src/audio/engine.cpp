@@ -25,7 +25,6 @@
 #include <cstring>
 #include <cstdint>
 #include <deque>
-#include <memory>
 #include <mutex>
 #include <random>
 #include <stop_token>
@@ -55,11 +54,11 @@ namespace SoundFramework::audio
         enum class Kind : std::uint8_t
         {
             Play,
+            EntityVoice,
             Stop,
             StopAll,
             Reload,
             List,
-            Voice,
         };
 
         struct Request
@@ -70,10 +69,10 @@ namespace SoundFramework::audio
             /// Replacements: the muted game event to follow, and its attributes at start (FMOD space).
             void *event = nullptr;
             std::optional<Attributes3d> event_attributes;
-            /// Voice: the game voice file, played through the event @p name, and where it sounds.
-            std::string file;
-            std::shared_ptr<VoicePlace> place;
             std::uint64_t queued_ms = 0;
+            std::uint32_t entity{};
+            std::uint32_t voice_generation{};
+            bool mouth{};
         };
 
         /** @brief What the listener hook last saw. Written on the game's audio thread, read by the worker. */
@@ -105,17 +104,6 @@ namespace SoundFramework::audio
             void *follow = nullptr;
             /// The instance does not end by itself, so a replacement ends with the game event it follows.
             bool loop = false;
-            /// A placed voice line: its event follows this position until the line ends.
-            std::shared_ptr<VoicePlace> place;
-        };
-
-        /**
-         * @brief A placed voice line's recording, its event's user data until FMOD destroys the event: the opened
-         *        sound waits here until the event's programmer instrument takes it.
-         */
-        struct VoiceRecording
-        {
-            void *sound = nullptr;
         };
 
         /** @brief Per-sound play history: the last variant and the last play time. */
@@ -160,6 +148,11 @@ namespace SoundFramework::audio
 
         std::mutex s_request_mutex;
         std::vector<Request> s_requests;
+        /// The request mutex protects both queues. The ready flag lets an idle frame skip the lock.
+        std::vector<EntityVoice> s_checked_voices;
+        std::atomic<bool> s_voices_ready{false};
+        /// Some entities retain their ids across a save load.
+        std::atomic<std::uint32_t> s_voice_generation{0};
 
         State s_state;
         std::optional<DMK::StoppableWorker> s_worker;
@@ -522,17 +515,6 @@ namespace SoundFramework::audio
             return true;
         }
 
-        /** @brief The event attributes of a sound at world position @p at, facing a fixed direction. */
-        [[nodiscard]] Attributes3d attributes_at(const WorldPosition &at) noexcept
-        {
-            return Attributes3d{
-                .position = fmod::from_world(at.x, at.y, at.z),
-                .velocity = Vector{0.0f, 0.0f, 0.0f},
-                .forward = Vector{0.0f, 0.0f, 1.0f},
-                .up = Vector{0.0f, 1.0f, 0.0f},
-            };
-        }
-
         /** @brief True while @p instance still sounds: its channel plays, or its event has not stopped. */
         [[nodiscard]] bool still_playing(const Instance &instance) noexcept
         {
@@ -557,11 +539,6 @@ namespace SoundFramework::audio
                 {
                     if (still_playing(instance))
                     {
-                        if (instance.place != nullptr)
-                        {
-                            const Attributes3d where = attributes_at(instance.place->position());
-                            (void)api.event_set_3d_attributes(instance.own_event, &where);
-                        }
                         if (instance.follow == nullptr || follow_event(instance))
                         {
                             return false;
@@ -785,133 +762,6 @@ namespace SoundFramework::audio
             return PlayOutcome::Done;
         }
 
-        /**
-         * @brief The callback of a placed voice line's event: its programmer instrument plays the recording the
-         *        worker opened, as the game's own callback plays the line's voice file.
-         * @note Called by FMOD on the game's audio thread.
-         */
-        fmod::Result __stdcall voice_callback(std::uint32_t type, void *event, void *parameters) noexcept
-        {
-            const fmod::Api &api = fmod::api();
-            void *user_data = nullptr;
-            if (api.event_get_user_data(event, &user_data) != fmod::OK || user_data == nullptr)
-            {
-                return fmod::OK;
-            }
-            auto *const recording = static_cast<VoiceRecording *>(user_data);
-            auto *const sound = static_cast<fmod::ProgrammerSoundProperties *>(parameters);
-            switch (type)
-            {
-            case fmod::EVENT_CALLBACK_CREATE_PROGRAMMER_SOUND:
-                // A stream plays once, so an instrument that triggers again stays silent.
-                sound->sound = std::exchange(recording->sound, nullptr);
-                sound->subsound_index = -1;
-                break;
-            case fmod::EVENT_CALLBACK_DESTROY_PROGRAMMER_SOUND:
-                if (sound->sound != nullptr)
-                {
-                    (void)api.sound_release(sound->sound);
-                }
-                break;
-            case fmod::EVENT_CALLBACK_DESTROYED:
-                if (recording->sound != nullptr)
-                {
-                    (void)api.sound_release(recording->sound);
-                }
-                delete recording;
-                break;
-            default:
-                break;
-            }
-            return fmod::OK;
-        }
-
-        /**
-         * @brief Starts the game voice file of @p request through a new instance of its voice event, with the file as
-         *        the event's programmer sound, at the request's place.
-         */
-        [[nodiscard]] PlayOutcome play_voice(const Request &request)
-        {
-            if (s_state.core == nullptr)
-            {
-                return PlayOutcome::Retry;
-            }
-            const fmod::Api &api = fmod::api();
-            void *description = nullptr;
-            if (api.studio_get_event(s_state.system, request.name.c_str(), &description) != fmod::OK ||
-                description == nullptr)
-            {
-                DMK::log().warning("Engine: voice event {} is in none of the game's loaded banks", request.name);
-                return PlayOutcome::Done;
-            }
-            // Opened here, off the audio thread, through the game's file system: the voice files sit in its paks.
-            void *sound = nullptr;
-            const fmod::Result opened = api.create_sound(
-                s_state.core,
-                request.file.c_str(),
-                fmod::MODE_LOOP_OFF | fmod::MODE_CREATESTREAM,
-                nullptr,
-                &sound
-            );
-            if (opened != fmod::OK || sound == nullptr)
-            {
-                DMK::log().warning("Engine: cannot open {} (FMOD_RESULT {})", request.file, opened);
-                return PlayOutcome::Done;
-            }
-            void *instance = nullptr;
-            const fmod::Result created = api.description_create_instance(description, &instance);
-            if (created != fmod::OK || instance == nullptr)
-            {
-                (void)api.sound_release(sound);
-                DMK::log().error("Engine: cannot create {} (FMOD_RESULT {})", request.name, created);
-                return PlayOutcome::Done;
-            }
-            auto *const recording = new VoiceRecording{.sound = sound};
-            constexpr std::uint32_t mask = fmod::EVENT_CALLBACK_CREATE_PROGRAMMER_SOUND |
-                                           fmod::EVENT_CALLBACK_DESTROY_PROGRAMMER_SOUND |
-                                           fmod::EVENT_CALLBACK_DESTROYED;
-            if (api.event_set_user_data(instance, recording) != fmod::OK ||
-                api.event_set_callback(instance, &voice_callback, mask) != fmod::OK)
-            {
-                // Without the callback nothing else frees the recording.
-                (void)api.event_release(instance);
-                (void)api.sound_release(sound);
-                delete recording;
-                DMK::log().error("Engine: cannot attach {} to {}", request.file, request.name);
-                return PlayOutcome::Done;
-            }
-            const WorldPosition at = request.place->position();
-            const Attributes3d where = attributes_at(at);
-            (void)api.event_set_3d_attributes(instance, &where);
-            // Through the start hook on purpose: the game's speech volume settings and the event log then treat the
-            // line as one of the game's own barks.
-            const fmod::Result started = api.event_start(instance);
-            // FMOD frees a released instance once it stops, and its handle stays valid until then.
-            (void)api.event_release(instance);
-            if (started != fmod::OK)
-            {
-                DMK::log().error("Engine: cannot start {} (FMOD_RESULT {})", request.name, started);
-                return PlayOutcome::Done;
-            }
-            request.place->mark_started();
-            s_state.instances.push_back(
-                Instance{
-                    .key = request.file,
-                    .own_event = instance,
-                    .place = request.place,
-                }
-            );
-            DMK::log().info(
-                "Engine: {} through {} at {:.1f},{:.1f},{:.1f}",
-                request.file,
-                request.name,
-                at.x,
-                at.y,
-                at.z
-            );
-            return PlayOutcome::Done;
-        }
-
         void stop_named(const std::string &name)
         {
             const std::string key = packs::sound_key(name);
@@ -994,6 +844,40 @@ namespace SoundFramework::audio
             }
         }
 
+        /** @brief Opens the localization file on the worker so a slow archive cannot stall the main thread. */
+        void check_entity_voice(Request &request)
+        {
+            if (request.voice_generation != s_voice_generation.load(std::memory_order_relaxed) ||
+                now_ms() - request.queued_ms >= PENDING_LIMIT_MS)
+            {
+                return;
+            }
+            const auto length = length_ms(request.name + ".ogg");
+            if (!length || *length == 0 || *length == UINT32_MAX)
+            {
+                (void)DMK::log().try_log(DMK::LogLevel::Warning, "sfw_say_at: cannot open {}.ogg", request.name);
+                return;
+            }
+            {
+                const std::lock_guard lock(s_request_mutex);
+                if (s_checked_voices.size() < QUEUE_LIMIT)
+                {
+                    s_checked_voices.push_back(
+                        EntityVoice{
+                            .entity = request.entity,
+                            .path = std::move(request.name),
+                            .duration_ms = *length,
+                            .generation = request.voice_generation,
+                            .mouth = request.mouth,
+                        }
+                    );
+                    s_voices_ready.store(true, std::memory_order_relaxed);
+                    return;
+                }
+            }
+            (void)DMK::log().try_log(DMK::LogLevel::Warning, "sfw_say_at: queue full, dropped {}", request.name);
+        }
+
         void run_requests(const Attributes3d &listener)
         {
             std::vector<Request> batch = std::exchange(s_state.pending, {});
@@ -1008,9 +892,7 @@ namespace SoundFramework::audio
                 switch (request.kind)
                 {
                 case Kind::Play:
-                case Kind::Voice:
-                    if ((request.kind == Kind::Play ? play(request, listener) : play_voice(request)) ==
-                        PlayOutcome::Retry)
+                    if (play(request, listener) == PlayOutcome::Retry)
                     {
                         if (now - request.queued_ms < PENDING_LIMIT_MS)
                         {
@@ -1021,6 +903,9 @@ namespace SoundFramework::audio
                             DMK::log().warning("Engine: '{}' dropped: the game's audio is not ready", request.name);
                         }
                     }
+                    break;
+                case Kind::EntityVoice:
+                    check_entity_voice(request);
                     break;
                 case Kind::Stop:
                     stop_named(request.name);
@@ -1126,7 +1011,7 @@ namespace SoundFramework::audio
         {
             s_worker.emplace(
                 "SoundFramework.engine",
-                [](std::stop_token token)
+                [](const std::stop_token &token)
                 {
                     while (!token.stop_requested())
                     {
@@ -1164,6 +1049,8 @@ namespace SoundFramework::audio
         {
             const std::lock_guard lock(s_request_mutex);
             s_requests.clear();
+            s_checked_voices.clear();
+            s_voices_ready.store(false, std::memory_order_relaxed);
         }
         const std::lock_guard lock(s_capture_mutex);
         s_capture = Capture{};
@@ -1193,19 +1080,43 @@ namespace SoundFramework::audio
         );
     }
 
-    std::weak_ptr<VoicePlace> request_voice(std::string voice_file, std::string event_path, WorldPosition at)
+    void request_entity_voice(std::uint32_t entity, std::string path, bool mouth)
     {
-        auto place = std::make_shared<VoicePlace>(at);
-        std::weak_ptr<VoicePlace> handle = place;
         enqueue(
             Request{
-                .kind = Kind::Voice,
-                .name = std::move(event_path),
-                .file = std::move(voice_file),
-                .place = std::move(place),
+                .kind = Kind::EntityVoice,
+                .name = std::move(path),
+                .entity = entity,
+                .voice_generation = s_voice_generation.load(std::memory_order_relaxed),
+                .mouth = mouth,
             }
         );
-        return handle;
+    }
+
+    void discard_entity_voices() noexcept
+    {
+        s_voice_generation.fetch_add(1, std::memory_order_relaxed);
+    }
+
+    std::vector<EntityVoice> take_entity_voices() noexcept
+    {
+        if (!s_voices_ready.load(std::memory_order_relaxed))
+        {
+            return {};
+        }
+        std::vector<EntityVoice> voices;
+        {
+            const std::unique_lock lock(s_request_mutex, std::try_to_lock);
+            if (!lock.owns_lock())
+            {
+                return {};
+            }
+            s_voices_ready.store(false, std::memory_order_relaxed);
+            voices.swap(s_checked_voices);
+        }
+        const auto generation = s_voice_generation.load(std::memory_order_relaxed);
+        std::erase_if(voices, [generation](const EntityVoice &voice) { return voice.generation != generation; });
+        return voices;
     }
 
     std::optional<std::uint32_t> length_ms(const std::string &game_path)
@@ -1295,7 +1206,7 @@ namespace SoundFramework::audio
                     {
                         std::int16_t pcm = 0;
                         std::memcpy(&pcm, buffer.data() + at, 2);
-                        mixed += pcm / 32768.0f;
+                        mixed += static_cast<float>(pcm) / 32768.0f;
                     }
                     else
                     {

@@ -2,15 +2,13 @@
  * @file anchors.cpp
  * @brief The anchor registry: candidate ladders, validators, vtable identities and the feature gates.
  *
- * Each function resolves from a ladder of byte signatures. DMK anchor::resolve takes the first rung that matches
- * exactly once, inside WHGame.dll and on executable pages only, and the result must pass a validator: a function entry
- * on an executable page that agrees with its unwind entry. gEnv and the game context slot are the roots of every other
- * read, so each resolves as a 2-of-3 quorum of independent load sites.
+ * DMK scans executable pages in WHGame.dll and requires a unique match per signature. A function entry must agree
+ * with its unwind record. Each root pointer needs two independent load sites. The entity voice calls also require
+ * agreement between the code and the virtual methods of the expected classes.
  *
  * Signature rules: every relative target, RIP displacement and virtual-call slot is a wildcard, every branch inside a
  * pattern is a bounded gap ([2-6] covers the rel8 and rel32 forms), and no pattern crosses the padding between
- * functions. Each function ladder holds a rung that starts past the prologue, so an inline hook by another mod on the
- * function entry cannot hide every rung.
+ * functions. A signature past the prologue can still identify a function after an inline hook at its entry.
  */
 
 #include "anchors.hpp"
@@ -79,6 +77,70 @@ namespace SoundFramework
                 Pattern::literal("48 8B 05 ?? ?? ?? ?? 48 8B 8F 78 02 00 00 48 8B B0 F8 00 00 00 48 85 C9"),
                 3,
                 7
+            ),
+        };
+
+        /**
+         * @brief Both LEA instructions refer to the primary vtable that RTTI identifies.
+         * @details The constructor clears the proxy members around the vptr store. The destructor restores the same
+         *          vptr before it drops the event listeners.
+         */
+        const Candidate AUDIO_PROXY_VTABLE[] = {
+            Candidate::rip_relative(
+                "AudioProxyVtable_P1_Constructor",
+                Pattern::literal(
+                    "33 F6 | 48 8D 05 ?? ?? ?? ?? 48 89 71 ?? 48 8B D9 48 89 71 ?? 48 89 71 ?? 48 89 71 ?? 48 89 01"
+                ),
+                3,
+                7
+            ),
+            Candidate::rip_relative(
+                "AudioProxyVtable_P2_Destructor",
+                Pattern::literal(
+                    "83 79 ?? 00 | 48 8D 05 ?? ?? ?? ?? 48 89 01 48 8B F9 [2-6] 48 8B 0D ?? ?? ?? ?? 48 8D 15 ?? ?? "
+                    "?? ?? 4C 8B C7"
+                ),
+                3,
+                7
+            ),
+        };
+
+        /**
+         * @brief CEntity::CreateProxy saves the type from R8D beside the map lookup key.
+         * @details The next block saves the entity and the result address in RSI and R15. It then compares the map
+         *          iterator with its sentinel.
+         */
+        const Candidate CREATE_PROXY[] = {
+            Candidate::direct(
+                "CreateProxy_P1_Type",
+                Pattern::literal(
+                    "48 89 5C 24 ?? 55 56 57 41 56 41 57 48 8B EC 48 83 EC ?? 48 8D 99 ?? ?? ?? ?? 44 89 45 ??"
+                )
+            ),
+            Candidate::direct(
+                "CreateProxy_P2_Lookup",
+                Pattern::literal("48 8B F1 4C 8B FA 48 8B CB 48 8D 55 ?? 41 8B F8 E8 ?? ?? ?? ?? 48 3B 03"),
+                -0x1E
+            ),
+        };
+
+        /**
+         * @brief CEntityAudioProxy::PlayFile checks its owner and the auxiliary id in R9D.
+         * @details The second block looks up that id, restores the file path in RDX and forwards the fifth argument
+         *          from the stack in R9.
+         */
+        const Candidate PLAY_FILE[] = {
+            Candidate::direct(
+                "PlayFile_P1_Owner",
+                Pattern::literal("40 53 48 81 EC ?? ?? ?? ?? 48 83 79 ?? 00 48 8B DA [2-6] 45 85 C9")
+            ),
+            Candidate::direct(
+                "PlayFile_P2_Forward",
+                Pattern::literal(
+                    "41 8B D1 E8 ?? ?? ?? ?? 83 38 00 [2-6] 48 8B 48 ?? 48 8B D3 "
+                    "4C 8B 8C 24 ?? ?? ?? ?? 48 8B 01 FF 50 ??"
+                ),
+                -0x20
             ),
         };
 
@@ -229,8 +291,8 @@ namespace SoundFramework
             Candidate::direct(
                 "SystemUpdateTick_P2_PrologueTail",
                 Pattern::literal(
-                    "0F 29 70 C8 0F 29 78 B8 44 0F 29 40 A8 44 0F 29 48 98 44 0F 29 50 88 48 8B 05 ?? ?? ?? ?? 48 33 C4 "
-                    "48 89 85 ?? ?? 00 00 48 8B F1 |"
+                    "0F 29 70 C8 0F 29 78 B8 44 0F 29 40 A8 44 0F 29 48 98 44 0F 29 50 88 "
+                    "48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 85 ?? ?? 00 00 48 8B F1 |"
                 )
             ),
         };
@@ -425,6 +487,15 @@ namespace SoundFramework
         const auto GENV_VOTE_POINTERS = pointers_to(GENV_VOTES);
         const auto CONTEXT_VOTES = single_rung_votes("Context", CONTEXT, Role::Data);
         const auto CONTEXT_VOTE_POINTERS = pointers_to(CONTEXT_VOTES);
+        const std::array AUDIO_PROXY_VOTES{
+            make_vtable("EntityAudioProxyVtable", constants::RTTI_ENTITY_AUDIO_PROXY),
+            make_anchor("EntityAudioProxyVtable", AUDIO_PROXY_VTABLE, Role::Data),
+        };
+        const auto AUDIO_PROXY_VOTE_POINTERS = pointers_to(AUDIO_PROXY_VOTES);
+        const auto CREATE_PROXY_VOTES = single_rung_votes("CreateProxy", CREATE_PROXY, Role::Code);
+        const auto CREATE_PROXY_VOTE_POINTERS = pointers_to(CREATE_PROXY_VOTES);
+        const auto PLAY_FILE_VOTES = single_rung_votes("PlayFile", PLAY_FILE, Role::Code);
+        const auto PLAY_FILE_VOTE_POINTERS = pointers_to(PLAY_FILE_VOTES);
         const auto DIALOG_RETURN_VOTES = single_rung_votes("DialogSpeakReturn", DIALOG_SPEAK_RETURN, Role::SpeakReturn);
         const auto DIALOG_RETURN_VOTE_POINTERS = pointers_to(DIALOG_RETURN_VOTES);
 
@@ -437,6 +508,9 @@ namespace SoundFramework
             SystemVtable,
             EntitySystemVtable,
             EntityVtable,
+            EntityAudioProxyVtable,
+            CreateProxy,
+            PlayFile,
             ActorSystemVtable,
             ActorVtable,
             UiSubtitlesVtable,
@@ -464,6 +538,9 @@ namespace SoundFramework
             make_vtable("SystemVtable", constants::RTTI_SYSTEM),
             make_vtable("EntitySystemVtable", constants::RTTI_ENTITY_SYSTEM),
             make_vtable("EntityVtable", constants::RTTI_ENTITY),
+            make_quorum("EntityAudioProxyVtable", AUDIO_PROXY_VOTE_POINTERS, Role::Data),
+            make_quorum("CreateProxy", CREATE_PROXY_VOTE_POINTERS, Role::Code),
+            make_quorum("PlayFile", PLAY_FILE_VOTE_POINTERS, Role::Code),
             make_vtable("ActorSystemVtable", constants::RTTI_ACTOR_SYSTEM),
             make_vtable("ActorVtable", constants::RTTI_ACTOR),
             make_vtable("UiSubtitlesVtable", constants::RTTI_UI_SUBTITLES),
@@ -531,6 +608,14 @@ namespace SoundFramework
             AnchorId::EntitySystemVtable,
             AnchorId::EntityVtable,
         };
+        constexpr AnchorId ENTITY_VOICE_ANCHORS[] = {
+            AnchorId::Genv,
+            AnchorId::EntitySystemVtable,
+            AnchorId::EntityVtable,
+            AnchorId::EntityAudioProxyVtable,
+            AnchorId::CreateProxy,
+            AnchorId::PlayFile,
+        };
         constexpr AnchorId SPEECH_ANCHORS[] = {
             AnchorId::Context,
             AnchorId::ActorSystemVtable,
@@ -571,6 +656,7 @@ namespace SoundFramework
         const FeatureSpec FEATURES[] = {
             {"Commands", COMMAND_ANCHORS, &Anchors::commands},
             {"Entities", ENTITY_ANCHORS, &Anchors::entities},
+            {"EntityVoice", ENTITY_VOICE_ANCHORS, &Anchors::entity_voice},
             {"Speech", SPEECH_ANCHORS, &Anchors::speech},
             {"DialogHandover", DIALOG_HANDOVER_ANCHORS, &Anchors::dialog_handover},
             {"LoadStop", LOAD_STOP_ANCHORS, &Anchors::load_stop},
@@ -588,9 +674,9 @@ namespace SoundFramework
             {
                 return 0;
             }
-            // The vtable sits in the image's read-only data, which stays mapped for the process lifetime.
-            const std::uintptr_t target = reinterpret_cast<const std::uintptr_t *>(vtable)[index];
-            return game.contains(DMK::Address{target}) ? target : 0;
+            const DMK::Address slot{vtable + index * sizeof(std::uintptr_t)};
+            const auto target = DMK::memory::read<DMK::Address>(slot);
+            return target && game.contains(*target) ? target->raw() : 0;
         }
 
         /** @brief Logs one report entry; an unresolved entry keeps a zero value. */
@@ -647,6 +733,21 @@ namespace SoundFramework
             const ResolvedAnchor &entry = report[index_of(id)];
             return entry.status == AnchorStatus::Resolved ? static_cast<std::uintptr_t>(entry.value) : 0;
         };
+        // A valid function at the wrong slot means the class layout changed. Reject the method and keep the
+        // entity identity available to features that do not call it.
+        const auto check_method = [&](AnchorId owner, std::size_t slot, AnchorId method) -> void
+        {
+            ResolvedAnchor &entry = report[index_of(method)];
+            if (entry.status == AnchorStatus::Resolved && slot_of(value_of(owner), slot, game) != value_of(method))
+            {
+                DMK::log().error("Anchor {} differs from {} slot {}", entry.label, report[index_of(owner)].label, slot);
+                entry.status = AnchorStatus::Failed;
+                entry.value = 0;
+            }
+        };
+        check_method(AnchorId::EntityVtable, constants::ENTITY_CREATE_PROXY_SLOT, AnchorId::CreateProxy);
+        check_method(AnchorId::EntityAudioProxyVtable, constants::AUDIO_PROXY_PLAY_FILE_SLOT, AnchorId::PlayFile);
+
         // A vtable hook by another mod moves the slot out of the image, and the ladder then decides alone.
         const std::uintptr_t update = slot_of(value_of(AnchorId::SystemVtable), constants::SYSTEM_UPDATE_SLOT, game);
         ResolvedAnchor &tick = report[index_of(AnchorId::SystemUpdateTick)];
@@ -676,6 +777,9 @@ namespace SoundFramework
             .system_update_tick = value_of(AnchorId::SystemUpdateTick),
             .entity_system_vtable = value_of(AnchorId::EntitySystemVtable),
             .entity_vtable = value_of(AnchorId::EntityVtable),
+            .entity_audio_proxy_vtable = value_of(AnchorId::EntityAudioProxyVtable),
+            .create_proxy = value_of(AnchorId::CreateProxy),
+            .play_file = value_of(AnchorId::PlayFile),
             .actor_system_vtable = value_of(AnchorId::ActorSystemVtable),
             .get_speak_man = slot_of(value_of(AnchorId::ActorVtable), constants::ACTOR_GET_SPEAK_MAN_SLOT, game),
             .speak = value_of(AnchorId::Speak),

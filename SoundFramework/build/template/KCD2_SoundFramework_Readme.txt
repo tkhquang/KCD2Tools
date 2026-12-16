@@ -92,6 +92,8 @@ QUICK TEST:
   These lines have no lip-sync animation in the game, so the mouth movement is
   the framework's own. strength scales the mood from 0 to 2 (default 1); the
   text at the end is the subtitle. A third-person camera mod shows his face.
+  To play a voice on a stand-in, use sfw_say_at <entity> <voice path>.
+  Add mouth:off to keep its own mouth animation.
   More lines are on the mod page and in the README.
 
 UPDATING:

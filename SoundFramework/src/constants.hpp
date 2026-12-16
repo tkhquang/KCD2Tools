@@ -111,8 +111,17 @@ namespace SoundFramework::constants
     inline constexpr std::size_t ENTITY_GET_ID_SLOT = 1;
     /// IEntity::GetWorldPos() const, returning a Vec3 through a hidden out pointer.
     inline constexpr std::size_t ENTITY_GET_WORLD_POS_SLOT = 46;
-    /// IEntity::GetCharacter(int slot): the slot's ICharacterInstance, or nullptr.
+    /// IEntity::CreateProxy(EEntityProxy) reuses the entity's proxy for that type.
+    inline constexpr std::size_t ENTITY_CREATE_PROXY_SLOT = 76;
+    /// IEntity::GetCharacter(int slot) returns the slot's ICharacterInstance or nullptr.
     inline constexpr std::size_t ENTITY_GET_CHARACTER_SLOT = 101;
+
+    /// The audio branch of CEntity::CreateProxy registers the proxy under this key.
+    inline constexpr int ENTITY_PROXY_AUDIO = 3;
+    inline constexpr const char *RTTI_ENTITY_AUDIO_PROXY = ".?AUCEntityAudioProxy@@";
+    inline constexpr std::size_t AUDIO_PROXY_PLAY_FILE_SLOT = 28;
+    /// The speech manager passes this auxiliary proxy id in R9D.
+    inline constexpr std::uint32_t DEFAULT_AUDIO_PROXY_ID = 1;
 
     // Face pose bones: wh::animationmodule::C_JointPoseMorphPoseModifier turns each FA_POSE_* joint's relative
     // translation X (its pose weight) into face joint motion.
@@ -194,9 +203,9 @@ namespace SoundFramework::constants
      */
     inline constexpr const char *RTTI_EVENT_INSTANCE = ".?AUFSW_Wh_EVENT_INSTANCE@@";
     /**
-     * @brief The audio event object's voice file: a std::string holding the localization path without extension. The
-     *        game's programmer-sound callback opens it as `lea rdx, [rsi+40h]; cmp qword [rdx+18h], 0Fh; jbe; mov rdx,
-     *        [rdx]` and appends `.ogg` (Steam 1.5.6, GOG 1.5 and Game Pass 1.4+ alike).
+     * @brief The audio event stores the localization path without its extension in a std::string.
+     * @details The programmer sound callback takes the string at RSI + 0x40. If its capacity exceeds 15, it reads
+     *          the text through the heap pointer. The callback appends .ogg before it opens the file.
      */
     inline constexpr std::uintptr_t EVENT_VOICE_FILE = 0x40;
     /// MSVC std::string layout: inline buffer or heap pointer at +0x00, size at +0x10, capacity at +0x18.

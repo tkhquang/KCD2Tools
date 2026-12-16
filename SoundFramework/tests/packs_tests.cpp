@@ -3,17 +3,18 @@
  * @brief Unit tests of pack parsing and the catalog. Plain asserts, no framework: the exit code is the verdict.
  */
 
+#include "constants.hpp"
 #include "packs/catalog.hpp"
 #include "packs/cutscene_table.hpp"
 #include "packs/ini_document.hpp"
 #include "packs/sound_def.hpp"
-#include "packs/voice_events.hpp"
 #include "packs/voice_lines.hpp"
 
 #include <windows.h>
 
 #include <chrono>
 #include <cstdio>
+#include <exception>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -422,6 +423,34 @@ namespace
         CHECK(rejected == 0);
         CHECK(!built_in.empty());
     }
+
+    void test_voice_path()
+    {
+        const std::string path = "Localization/dialog/town/tmck_hello_AbCd";
+        CHECK(voice_path(path) == path);
+        CHECK(voice_path(path + ".ogg") == path);
+        CHECK(voice_path("Localization\\dialog\\town\\tmck_hello_AbCd.OGG") == path);
+        CHECK(voice_path("LOCALIZATION/Dialog/take.OgG") == "LOCALIZATION/Dialog/take");
+        CHECK(!voice_path("line_without_folder"));
+        CHECK(!voice_path("Localization/dialogue/hello"));
+        CHECK(!voice_path("Localization/dialog/"));
+        CHECK(!voice_path("Localization/dialog/.ogg"));
+        CHECK(!voice_path("Localization/dialog/town/"));
+        CHECK(!voice_path("Localization/dialog/town/.ogg"));
+        CHECK(!voice_path("Localization/dialog/../music/track"));
+        CHECK(!voice_path("Localization/dialog/town\\..\\hello"));
+        CHECK(!voice_path("Localization/dialog/town/.."));
+        CHECK(!voice_path("Localization/dialog/./hello"));
+        CHECK(!voice_path("Localization/dialog//hello"));
+        CHECK(!voice_path("Localization/dialog/C:/hello"));
+        CHECK(!voice_path(path + '\0' + "suffix"));
+        const std::string longest =
+            path + std::string(SoundFramework::constants::MAX_VOICE_FILE_LENGTH - path.size(), 'a');
+        CHECK(voice_path(longest + ".ogg") == longest);
+        CHECK(!voice_path(longest + "x"));
+        CHECK(!voice_path(longest + "x.ogg"));
+    }
+
     void test_voice_lines()
     {
         const std::string texts = R"(<Table>
@@ -438,7 +467,8 @@ day  </Cell></Row>
 <SelectedSoul Role="STRAZ_NA_BRANE" Voice="johnSmith"/>
 <SelectedSoul Role="FAKE" Voice="fejk"/>
 <Response Role="HENRY" Skip="1" />
-<Response Role="HENRY"><Parenthetical><Text StringName="not_this"/></Parenthetical><Text StringName="HELLO_abcd"/></Response>
+<Response Role="HENRY"><Parenthetical><Text StringName="not_this"/></Parenthetical>
+<Text StringName="HELLO_abcd"/></Response>
 <Response Role="STRAZ_NA_BRANE"><Text StringName="guard_line"/></Response>
 <Response Role="FAKE"><Text StringName="long_key"/></Response>
 <Response Role="OTHER"><Text StringName="guard_line"/></Response>
@@ -536,34 +566,8 @@ day  </Cell></Row>
     }
 } // namespace
 
-namespace
-{
-    void test_voice_events()
-    {
-        CHECK(bark_event("") == "event:/voice/dialog/bark_020");
-        CHECK(bark_event("10") == "event:/voice/dialog/bark_010");
-        CHECK(bark_event("035") == "event:/voice/dialog/bark_035");
-        CHECK(bark_event("200") == "event:/voice/dialog/bark_200");
-        CHECK(bark_event("Inner") == "event:/voice/dialog/bark_inner");
-        CHECK(!bark_event("15").has_value());
-        CHECK(!bark_event("0").has_value());
-        CHECK(!bark_event("2000").has_value());
-        CHECK(!bark_event("-20").has_value());
-        CHECK(!bark_event("20m").has_value());
-
-        const std::string line = "Localization/dialog/open_world/crime_reaction_barks/obecne_reakce/"
-                                 "amil_nast_nastvane__tahni_pryc_rjhm";
-        CHECK(voice_file(line) == line + ".ogg");
-        CHECK(voice_file(line + ".OGG") == line + ".OGG");
-        CHECK(voice_file("Localization\\dialog\\x\\line") == "Localization/dialog/x/line.ogg");
-        CHECK(!voice_file("").has_value());
-        CHECK(!voice_file("line_without_folder").has_value());
-        CHECK(!voice_file("/line").has_value());
-        CHECK(!voice_file("Localization/dialog/").has_value());
-    }
-} // namespace
-
 int main(int argc, char **argv)
+try
 {
     if (argc >= 6 && std::string_view{argv[1]} == "voice-lines")
     {
@@ -580,8 +584,8 @@ int main(int argc, char **argv)
     test_moods();
     test_catalog();
     test_cutscene_table();
+    test_voice_path();
     test_voice_lines();
-    test_voice_events();
     if (s_failures != 0)
     {
         std::printf("%d check(s) failed\n", s_failures);
@@ -589,4 +593,14 @@ int main(int argc, char **argv)
     }
     std::printf("all pack tests passed\n");
     return 0;
+}
+catch (const std::exception &error)
+{
+    std::fprintf(stderr, "Pack test failed: %s\n", error.what());
+    return 1;
+}
+catch (...)
+{
+    std::fprintf(stderr, "Pack test failed with an unknown exception\n");
+    return 1;
 }
