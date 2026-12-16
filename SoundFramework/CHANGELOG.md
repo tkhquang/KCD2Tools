@@ -2,6 +2,12 @@
 
 All notable changes to the SoundFramework mod will be documented in this file.
 
+## [1.5.0] - Voices for Stand-ins and Version Checks
+
+- Game voices can now follow a stand-in or other object, even if it cannot speak.
+- Stand-ins can move their mouths with the voice or keep their own animation.
+- Other mods can now check which version of Sound Framework is running.
+
 ## [1.4.0] - Lip Sync for Mod Cutscenes
 
 - New: mouths now move in mods' own cutscenes, in every language.
@@ -57,6 +63,7 @@ All notable changes to the SoundFramework mod will be documented in this file.
 - Saving a pack or the settings INI applies it while playing.
 - Ships as an ASI and as a KCSE plugin.
 
+[1.5.0]: https://github.com/tkhquang/KCD2Tools/releases/tag/SoundFramework-v1.5.0
 [1.4.0]: https://github.com/tkhquang/KCD2Tools/releases/tag/SoundFramework-v1.4.0
 [1.3.0]: https://github.com/tkhquang/KCD2Tools/releases/tag/SoundFramework-v1.3.0
 [1.2.0]: https://github.com/tkhquang/KCD2Tools/releases/tag/SoundFramework-v1.2.0
